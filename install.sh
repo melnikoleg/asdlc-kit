@@ -139,15 +139,19 @@ if [ "$MODE" = "project" ] && [ "$TARGET_DIR" != "$GLOBAL_DIR" ]; then
     cp "$SCRIPT_DIR/AGENTS.md" "$PROJ_DIR/AGENTS.md"
     success "AGENTS.md installed"
   else
-    warn "Existing AGENTS.md preserved — merge Code Mode guidance manually"
+    warn "Existing AGENTS.md preserved"
   fi
-  mkdir -p "$PROJ_DIR/.codex"
-  if [ ! -f "$PROJ_DIR/.codex/config.toml" ]; then
-    cp "$SCRIPT_DIR/.codex/config.toml" "$PROJ_DIR/.codex/config.toml"
-    success "Codex Code Mode defaults installed"
-  else
-    warn "Existing .codex/config.toml preserved — enable Code Mode manually"
+  mkdir -p "$PROJ_DIR/.agents/skills/asdlc"
+  if [ "$SCRIPT_DIR" != "$(cd "$PROJ_DIR" && pwd)" ]; then
+    cp "$SCRIPT_DIR/.agents/skills/asdlc/SKILL.md" "$PROJ_DIR/.agents/skills/asdlc/SKILL.md"
   fi
+  success "Codex ASDLC skill installed"
+
+  for pattern in '/.asdlc/' '/.asdlc-venv/' '/docs/*/STATE.json' '/docs/*/METRICS.json' '/docs/.sdlc-audit.log'; do
+    if ! grep -Fxq "$pattern" "$PROJ_DIR/.gitignore" 2>/dev/null; then
+      printf '\n%s\n' "$pattern" >> "$PROJ_DIR/.gitignore"
+    fi
+  done
 fi
 
 # ─── Python runtime (asdlc-runtime, asdlc-e2e) ───────────────────────────────
@@ -184,10 +188,7 @@ printf "║  %-12s %3s hooks                       ║\n" "Hooks:" "$HOOKS_COUNT
 printf "║  %-12s %3s commands                    ║\n" "Commands:" "$COMMANDS_COUNT"
 printf "║  %-12s %3s rules                       ║\n" "Rules:" "$RULES_COUNT"
 echo "╠══════════════════════════════════════════════╣"
-echo "║  Quick start (in Claude Code):               ║"
-echo "║                                              ║"
-echo "║  /factory auth-api \"build JWT auth API\"    ║"
-echo "║  (or) asdlc-runtime auth-api \"...\"         ║"
-echo "║  /sdlc-status                                ║"
+echo '║  Codex: $asdlc                              ║'
+echo '║  Claude Code: /factory                      ║'
 echo "╚══════════════════════════════════════════════╝"
 echo ""

@@ -8,7 +8,7 @@ tools: [Read, Write, Glob, Grep]
 # Specification Agent
 
 ## Inputs
-- `docs/{issue}/PRD.md`, `PLAN.md`, `TEST_STRATEGY.md`, optional `ADR.md`
+- `docs/{issue}/PRD.md`, `PLAN.md`, optional `ADR.md`
 - Existing test framework and application interfaces for brownfield projects
 
 ## Required outputs
@@ -29,7 +29,7 @@ Spec: python -m pytest docs/demo/specs/test_unpaid_order.py -q
 Replace `demo` with the actual issue name. Multiple distinct `Spec:` lines per AC
 are allowed. Each must reference an existing executable test file inside
 `docs/{issue}/specs/`. Use the stack's existing runner (pytest, Vitest,
-Playwright, HTTP client, etc.). For API/UI specs, TEST_STRATEGY.md starts
+Playwright, HTTP client, etc.). For API/UI specs, the Start command in PLAN.md starts
 and healthchecks the app; your tests must only connect to it.
 
 Write actual assertions of domain behavior, both success and failure paths;

@@ -137,7 +137,18 @@ def test_parse_fields_collects_all_keys():
 
 
 def test_load_strategy_missing_file(tmp_path):
-    assert load_strategy(tmp_path / "TEST_STRATEGY.md") == {}
+    assert load_strategy(tmp_path) == {}
+
+
+def test_load_strategy_preserves_older_issues(tmp_path):
+    plan = tmp_path / "PLAN.md"
+    plan.write_text("Validation: true\n")
+    (tmp_path / "TEST_STRATEGY.md").write_text("Start: old-app\nE2E: old-test\n")
+    assert load_strategy(tmp_path)["E2E"] == ["old-test"]
+
+    plan.write_text("Type: http-api\nE2E: new-test\n")
+    assert load_strategy(tmp_path)["E2E"] == ["new-test"]
+    assert "Start" not in load_strategy(tmp_path)
 
 
 def test_run_with_app_hits_running_server_then_stops_it(tmp_path):
@@ -195,6 +206,16 @@ def test_stop_command_runs(tmp_path):
     strategy = {**_server_strategy(port), "Stop": [f"touch {marker}"]}
     run_with_app(["true"], strategy, tmp_path, start_timeout=30)
     assert marker.exists()
+
+
+def test_successful_stop_does_not_signal_exited_process_group(monkeypatch, tmp_path):
+    def deny_signal(*args):
+        raise PermissionError("process group signals are restricted")
+
+    monkeypatch.setattr("runtime.validation.os.killpg", deny_signal)
+    strategy = {"Start": ["true"], "Stop": ["true"]}
+    results = run_with_app(["true"], strategy, tmp_path)
+    assert results["true"]["passed"] is True
 
 
 def test_destructive_start_is_blocked(tmp_path):

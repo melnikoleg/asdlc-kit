@@ -143,7 +143,7 @@ def run_specifications(docs: Path, repo_root: Path, approved_sha: str | None) ->
         }
     scenarios = load_specifications(docs)
     commands = [cmd for spec in scenarios for cmd in spec.commands]
-    strategy = load_strategy(docs / "TEST_STRATEGY.md")
+    strategy = load_strategy(docs)
     raw = run_with_app(commands, strategy, repo_root)
     if set(raw) != set(commands):
         # Start/healthcheck failure is reported as a single failed record.

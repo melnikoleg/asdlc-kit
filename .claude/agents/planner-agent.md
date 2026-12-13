@@ -1,6 +1,6 @@
 ---
 name: planner-agent
-description: Decomposes PRD.md into a phased PLAN.md where every phase has a runnable validation shell command. Input: PRD.md. Output: docs/{issue}/PLAN.md + TEST_STRATEGY.md.
+description: Decomposes PRD.md into a phased PLAN.md where every phase has a runnable validation shell command. Input: PRD.md. Output: docs/{issue}/PLAN.md.
 model: claude-opus-4-8
 tools: [Read, Write, Glob, Grep]
 ---
@@ -19,8 +19,8 @@ Each phase must include:
 
 Include Risk Assessment at the end.
 
-## Output: docs/{issue}/TEST_STRATEGY.md
-`Key: value` lines, one per line (parsed by the pipeline, keep the keys exact):
+### Test Strategy section in PLAN.md
+Use unbulleted `Key: value` lines, one per line. Keep the keys exact:
 - `Stack:` detected/chosen stack; `Type:` web-ui | http-api | cli | library
 - `Layers:` subset of unit, integration, api-e2e, ui-e2e; `Tooling:` test tools
 - web-ui / http-api only: `Start:` foreground command on a fixed port in 8700-8799
@@ -29,8 +29,9 @@ Include Risk Assessment at the end.
 - cli / library: omit Start/Healthcheck; `E2E:` (optional) is a subprocess-style test command
 - ui-e2e uses Playwright with `webServer.reuseExistingServer: true` and the same Start
 Derive from CODEBASE_CONTEXT.md if present, otherwise from the PRD stack.
-PLAN.md must contain a phase installing the e2e tooling (e.g. `npx playwright install chromium`)
-and a phase writing the e2e tests; the pipeline itself runs `E2E:` against the booted app.
+Use a single phase for a small change. Include test setup only when needed.
+The pipeline runs the `E2E:` command against the booted app. List public checks
+only. Leave held-out check design to the acceptance agent.
 
 ## Return JSON
-{"status":"APPROVED","artifacts":["docs/{issue}/PLAN.md","docs/{issue}/TEST_STRATEGY.md"],"issues":[]}
+{"status":"APPROVED","artifacts":["docs/{issue}/PLAN.md"],"issues":[]}

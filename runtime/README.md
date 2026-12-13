@@ -34,7 +34,7 @@ START → codebase → product → planner → architect → specification → s
                           └─pass─▶ [reviewer ‖ qa (‖ devops if --devops)] → aggregate
 
 validate = PLAN.md `Validation:` commands, approved executable `Spec:` checks
-(with --specs), then TEST_STRATEGY.md `E2E:` against the booted app.
+(with --specs), then the plan's `E2E:` against the booted app.
 codebase is skipped (no LLM call) on a greenfield repo.
 aggregate ──all APPROVED──▶ acceptance_gate ──pass──▶ readiness → END
                                             └─fail─▶ escalate → END
@@ -43,7 +43,7 @@ aggregate ──all APPROVED──▶ acceptance_gate ──pass──▶ readin
 
 acceptance authors a held-out suite the developer never reads; acceptance_gate
 grades it deterministically as an objective final check, against the booted app
-when TEST_STRATEGY.md declares Start/Healthcheck.
+when the plan declares Start/Healthcheck. Older issues can still use TEST_STRATEGY.md.
 ```
 
 ## Install
@@ -74,13 +74,12 @@ Model resolution (most specific wins): `ASDLC_MODEL_<NODE>` → tier
 Swap a whole mix for one run, then compare cost in `docs/{issue}/METRICS.json` /
 the `## Model Economics` section of `PRODUCTION_READINESS.md`.
 
-## Codex Code Mode defaults
+## Provider defaults
 
-The default provider is Codex with experimental Code Mode enabled. Configure
+The default provider is Codex. Configure
 hybrid runs using `--provider claude|codex` and repeatable
 `--agent-provider ROLE=PROVIDER`. Saved routing is restored on approve/resume.
-Use `ASDLC_CODE_MODE=0` to disable the experimental flags for an unsupported
-Codex CLI; use `ASDLC_PROVIDER=claude` for legacy Claude execution.
+Use `ASDLC_CODE_MODE=1` to opt into experimental Code Mode.
 For full details, see [provider routing](../docs/providers.md) and
 [Code Mode setup](../docs/setup/codex-code-mode.md).
 
@@ -99,6 +98,9 @@ asdlc-runtime demo-feature "Build a TODO REST API"
 # Approve / cancel the paused pipeline
 asdlc-runtime demo-feature --approve
 asdlc-runtime demo-feature --cancel
+
+# Show saved stage and recommended next action
+asdlc-runtime demo-feature --status
 
 # Resume from the last checkpoint after a crash
 asdlc-runtime demo-feature --resume

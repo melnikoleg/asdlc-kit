@@ -108,11 +108,9 @@ async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[st
         from .skillcache_capture import record_raw
         record_raw("codex", stdout.decode("utf-8", "replace"))
     if process.returncode != 0:
-        raise RuntimeError(
-            f"codex CLI exited {process.returncode}: "
-            + stderr.decode("utf-8", "replace")[-1500:]
-            + " (If Code Mode is unavailable, set ASDLC_CODE_MODE=0.)"
-        )
+        hint = " (If Code Mode is unavailable, set ASDLC_CODE_MODE=0.)" if config.code_mode else ""
+        details = stderr.decode("utf-8", "replace")[-1500:].rstrip()
+        raise RuntimeError(f"codex CLI exited {process.returncode}: {details}{hint}")
     return parse_codex_events(stdout.decode("utf-8", "replace"), agent.model)
 
 

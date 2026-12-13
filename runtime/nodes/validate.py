@@ -1,6 +1,6 @@
 """Deterministic validation gate node + routing.
 
-Runs the PLAN.md validation commands, then the TEST_STRATEGY.md ``E2E:`` commands
+Runs the PLAN.md validation commands, then its ``E2E:`` commands
 against the booted app (real subprocess output). On pass →
 parallel review fan-out. On fail → back to the developer in fix mode, unless
 the iteration budget is exhausted, in which case → escalate.
@@ -28,7 +28,7 @@ def make_validate_node(config: Config):
                                               state.get("spec_hash")))
         if all_passed(results):
             # E2E runs only once the cheap checks pass, against a really-booted app.
-            strategy = load_strategy(config.docs_for(issue) / "TEST_STRATEGY.md")
+            strategy = load_strategy(plan_path.parent)
             if strategy.get("E2E"):
                 results.update(run_with_app(strategy["E2E"], strategy, config.repo_root))
         passed = all_passed(results)

@@ -11,8 +11,7 @@
 ## Artifact Ownership
 CODEBASE_CONTEXT.md       → codebase-agent (owner, brownfield repos only)
 PRD.md                    → product-agent (owner)
-PLAN.md                   → planner-agent (owner)
-TEST_STRATEGY.md         → planner-agent (owner; Start/Healthcheck/E2E drive the e2e gate)
+PLAN.md                   → planner-agent (owner; Start/Healthcheck/E2E drive the e2e gate)
 ADR.md                    → architect-agent (owner)
 SPECIFICATIONS.md + specs/ → specification-agent (owner; public, frozen at approval)
 ACCEPTANCE.md             → acceptance-agent (owner, held-out; developer must NOT read it)

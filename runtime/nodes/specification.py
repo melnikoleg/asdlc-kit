@@ -18,7 +18,7 @@ def make_specification_node(config: Config, runner: Runner):
         prompt = (
             f"Issue: {issue}. Before implementation, create executable, developer-visible "
             f"business specifications: docs/{issue}/SPECIFICATIONS.md and test files in "
-            f"docs/{issue}/specs/. Read PRD.md, PLAN.md, TEST_STRATEGY.md, ADR.md if present. "
+            f"docs/{issue}/specs/. Read PRD.md, PLAN.md, and ADR.md if present. For older plans, also read TEST_STRATEGY.md. "
             f"Every PRD AC-N needs a `## AC-N` section with one-line Given:, When:, "
             f"Then: and unique `Spec: <command>` lines referring to a real test file in "
             f"docs/{issue}/specs/. Tests MUST contain meaningful assertions against the "
