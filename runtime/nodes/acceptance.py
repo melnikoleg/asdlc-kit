@@ -34,7 +34,8 @@ def _author_prompt(issue: str) -> str:
         f"docs/{issue}/{ACCEPTANCE_FILE} (exit 0 = the criterion holds). "
         f"This suite is graded automatically and the developer must NOT see it: "
         f"do not place these commands in PLAN.md, IMPLEMENTATION.md, or any code. "
-        f"Read docs/{issue}/TEST_STRATEGY.md: if it declares a Start/Healthcheck, "
+        f"Derive checks from the acceptance criteria independently of public Validation/E2E commands. "
+        f"Read the test strategy in PLAN.md (TEST_STRATEGY.md for older plans). If it declares Start/Healthcheck, "
         f"the app is already running at that address while your checks execute, so "
         f"write real end-to-end checks (curl/HTTP for http-api, a Playwright script "
         f"for web-ui, direct invocation for cli) - never include the Start command. "
@@ -81,8 +82,8 @@ def make_acceptance_gate_node(config: Config):
             if acc_path.is_file()
             else []
         )
-        strategy = load_strategy(docs / "TEST_STRATEGY.md")
-        # Held-out checks run against the booted app when TEST_STRATEGY.md declares one.
+        strategy = load_strategy(docs)
+        # Held-out checks use the same test app as public validation.
         results = (
             run_with_app(commands, strategy, config.repo_root)
             if commands

@@ -28,7 +28,7 @@ from langgraph.types import Command
 from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config, parse_agent_provider_args, required_providers
 from .graph import build_graph
-from .state import new_state
+from .state import new_state, validate_issue
 
 
 def _print_interrupt(result: dict) -> bool:
@@ -39,8 +39,9 @@ def _print_interrupt(result: dict) -> bool:
         payload = getattr(itr, "value", itr)
         print("\n⏸  APPROVAL REQUIRED")
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
-    print("\nApprove with:  python -m runtime.cli <issue> --approve")
-    print("Cancel  with:  python -m runtime.cli <issue> --cancel")
+    issue = result["issue"]
+    print(f"\nPlan: docs/{issue}/PLAN.md")
+    print(f"Next: asdlc-runtime {issue} --approve or --cancel")
     return True
 
 
@@ -56,19 +57,59 @@ def _print_final(state: dict) -> None:
 async def _run(args: argparse.Namespace) -> int:
     try:
         config = load_config()
-        if (args.approve or args.cancel or args.resume) and (args.provider or args.agent_provider):
-            raise ValueError("provider cannot be changed on --approve/--resume; start a new issue")
+        issue = validate_issue(args.issue)
+        followup = args.approve or args.cancel or args.resume or args.status
+        if followup and (args.provider or args.agent_provider):
+            raise ValueError("provider cannot be changed on a follow-up; start a new issue")
+        if followup and args.requirement:
+            raise ValueError("a requirement is only accepted when starting a pipeline")
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    thread = {"configurable": {"thread_id": args.issue}}
+    thread = {"configurable": {"thread_id": issue}}
+    if followup and config.checkpoint_backend == "sqlite" and not config.sqlite_path.is_file():
+        print(f"error: pipeline {issue!r} does not exist", file=sys.stderr)
+        return 2
+
     async with open_checkpointer(config) as cp:
-        if args.approve or args.cancel or args.resume:
-            snapshot = await build_graph(config, checkpointer=cp).aget_state(thread)
-            if not snapshot.values:
-                print(f"error: pipeline {args.issue!r} does not exist", file=sys.stderr)
+        snapshot = await build_graph(config, checkpointer=cp).aget_state(thread)
+        if followup and not snapshot.values:
+            print(f"error: pipeline {issue!r} does not exist", file=sys.stderr)
+            return 2
+        if not followup and snapshot.values:
+            print(f"error: pipeline {issue!r} already exists. Run asdlc-runtime {issue} --status.",
+                  file=sys.stderr)
+            return 2
+
+        if followup:
+            awaiting_approval = "approval" in snapshot.next and any(
+                task.interrupts for task in snapshot.tasks
+            )
+            state = snapshot.values
+            if args.status or (args.resume and (awaiting_approval or not snapshot.next)):
+                phase = "awaiting_approval" if awaiting_approval else state["phase"]
+                print(f"{issue}: {phase} (provider: {state.get('provider', 'claude')})")
+                if state.get("agent_providers"):
+                    print(f"Provider overrides: {json.dumps(state['agent_providers'], sort_keys=True)}")
+                print(f"Last checkpoint: {snapshot.created_at or state.get('updated_at')}")
+                if snapshot.next:
+                    print(f"Pending stage: {', '.join(snapshot.next)}")
+                if awaiting_approval:
+                    print(f"Plan: {config.docs_for(issue) / 'PLAN.md'}")
+                    print(f"Next: asdlc-runtime {issue} --approve or --cancel")
+                elif snapshot.next:
+                    print(f"Next: asdlc-runtime {issue} --resume after the current run stops")
+                elif state.get("spec_error"):
+                    print(f"Specification: {state['spec_error']}. Start a new issue for approval.")
+                elif phase == "escalated":
+                    print(f"Details: {config.docs_for(issue) / 'ESCALATION.md'}")
+                return int(args.resume and not awaiting_approval and phase != "done")
+
+            if (args.approve or args.cancel) and not awaiting_approval:
+                print(f"error: pipeline {issue!r} is not waiting for approval", file=sys.stderr)
                 return 2
+
             # Persisted routing wins over any changed environment variables.
             config = configure_providers(
                 config, snapshot.values.get("provider", "claude"),
@@ -138,8 +179,15 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--approve", action="store_true", help="approve a paused pipeline")
     group.add_argument("--cancel", action="store_true", help="cancel a paused pipeline")
     group.add_argument("--resume", action="store_true", help="resume from the last checkpoint")
+    group.add_argument("--status", action="store_true", help="show the saved stage and next action")
     args = parser.parse_args(argv)
-    return asyncio.run(_run(args))
+    try:
+        return asyncio.run(_run(args))
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        if not args.status:
+            print(f"Check the saved stage: asdlc-runtime {args.issue} --status", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

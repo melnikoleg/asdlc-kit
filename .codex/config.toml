@@ -3,5 +3,5 @@
 # Codex CLI plus the codex-code-mode-host executable.
 # Codex only loads project config in trusted workspaces.
 [features]
-code_mode = true
-code_mode_only = true
+code_mode = false
+code_mode_only = false

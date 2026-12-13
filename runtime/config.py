@@ -48,7 +48,7 @@ class Config:
     codex_model_smart: str | None = None
     codex_model_worker: str | None = None
     codex_model_overrides: dict[str, str] = field(default_factory=dict)
-    code_mode: bool = True
+    code_mode: bool = False
     skill_cache_full: bool = False
     skill_cache_match: str = "exact"
 
@@ -159,7 +159,7 @@ def load_config() -> Config:
     provider = validate_provider(
         os.environ.get("ASDLC_PROVIDER", os.environ.get("ASDLC_AGENT_BACKEND", "codex"))
     )
-    raw_mode = os.environ.get("ASDLC_CODE_MODE", "1").strip().lower()
+    raw_mode = os.environ.get("ASDLC_CODE_MODE", "0").strip().lower()
     if raw_mode not in {"0", "1", "true", "false", "on", "off"}:
         raise ValueError("ASDLC_CODE_MODE must be 1/0, true/false, or on/off")
     agent_providers = {

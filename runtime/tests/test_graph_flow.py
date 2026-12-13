@@ -44,9 +44,9 @@ def write_plan(config, cmd):
 def write_strategy(config, fields: dict):
     docs = config.docs_for(ISSUE)
     docs.mkdir(parents=True, exist_ok=True)
-    (docs / "TEST_STRATEGY.md").write_text(
-        "".join(f"{k}: {v}\n" for k, v in fields.items())
-    )
+    with (docs / "PLAN.md").open("a") as plan:
+        plan.write("Type: http-api\n")
+        plan.writelines(f"{key}: {value}\n" for key, value in fields.items())
 
 
 def server_strategy(e2e):
@@ -107,6 +107,59 @@ async def test_interrupt_blocks_before_developer(temp_config):
     assert out["paused_at_approval"] is True
     assert "__interrupt__" in out["first"]
     assert out["dev_ran_early"] is False  # developer did NOT run before approval
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+def test_cli_status_and_resume_preserve_approval_and_provider(
+    temp_config, monkeypatch, capsys, provider,
+):
+    from runtime import cli
+
+    write_plan(temp_config, "true")
+    e2e = {"E2E": "touch e2e-ran"}
+    if provider == "codex":
+        write_strategy(temp_config, e2e)
+    else:
+        (temp_config.docs_for(ISSUE) / "TEST_STRATEGY.md").write_text("E2E: touch e2e-ran\n")
+    write_acceptance(temp_config, "true")
+    calls = []
+    interrupted = False
+
+    async def runner(node, prompt, config):
+        nonlocal interrupted
+        calls.append((node, config.provider))
+        if node == "developer" and not interrupted:
+            interrupted = True
+            raise RuntimeError("lost connection")
+        return AgentResult(status="APPROVED", artifacts=[])
+
+    monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
+        config, runner=runner, checkpointer=checkpointer,
+    ))
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: binary)
+
+    assert cli.main([ISSUE, "Export orders", "--provider", provider]) == 0
+    assert "APPROVAL REQUIRED" in capsys.readouterr().out
+    assert cli.main([ISSUE, "--resume"]) == 0
+    status = capsys.readouterr().out
+    assert "awaiting_approval" in status and "--approve" in status
+    assert all(node != "developer" for node, _ in calls)
+    assert cli.main([ISSUE, "Duplicate export"]) == 2
+
+    monkeypatch.setenv("ASDLC_PROVIDER", "claude" if provider == "codex" else "codex")
+    assert cli.main([ISSUE, "--approve"]) == 1
+    assert "lost connection" in capsys.readouterr().err
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: None)
+    assert cli.main([ISSUE, "--status"]) == 0
+    status = capsys.readouterr().out
+    assert "Pending stage: developer" in status and f"provider: {provider}" in status
+
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: binary)
+    assert cli.main([ISSUE, "--approve"]) == 2
+    assert cli.main([ISSUE, "--resume"]) == 0
+    assert "phase=done" in capsys.readouterr().out
+    assert all(actual == provider for _, actual in calls)
+    assert (temp_config.repo_root / "e2e-ran").is_file()
 
 
 @pytest.mark.asyncio
@@ -323,7 +376,7 @@ async def test_prompts_carry_the_e2e_contract(temp_config):
 
     await drive(temp_config, runner=spy)
     for node in ("developer", "qa", "acceptance", "planner"):
-        assert "TEST_STRATEGY.md" in prompts[node], node
+        assert "PLAN.md" in prompts[node], node
     assert "asdlc-e2e" in prompts["developer"] and "asdlc-e2e" in prompts["qa"]
 
 
@@ -363,15 +416,22 @@ async def test_missing_acceptance_suite_escalates(temp_config):
 
 
 @pytest.mark.asyncio
-async def test_reviewer_sees_diff_and_validation_not_implementation(temp_config):
+@pytest.mark.parametrize("adr_recorded", [False, True])
+async def test_reviewer_sees_diff_and_validation_not_implementation(temp_config, adr_recorded):
     prompts = {}
 
     async def spy(node, prompt, config):
         prompts.setdefault(node, prompt)
-        return AgentResult(status="APPROVED", artifacts=[])
+        artifacts = ["docs/demo/ADR.md"] if node == "architect" and adr_recorded else []
+        return AgentResult(status="APPROVED", artifacts=artifacts)
 
     await drive(temp_config, runner=spy)
     review = prompts["reviewer"]
+    if adr_recorded:
+        assert "Verify constraints in docs/demo/ADR.md." in review
+    else:
+        assert "The architect skipped the optional ADR" in review
+        assert "docs/demo/ADR.md" not in review
     assert "Do NOT read docs/demo/IMPLEMENTATION.md" in review
     assert review.count("IMPLEMENTATION.md") == 1  # only the prohibition mentions it
     assert "git diff" in review

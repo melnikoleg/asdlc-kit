@@ -4,19 +4,6 @@ Codex is the default agent for this repository. The deterministic LangGraph
 pipeline in `runtime/` is authoritative; do not replace it with an ad-hoc
 prompt loop or skip its human approval gate.
 
-## Code Mode (default)
-
-- Prefer Code Mode for tool orchestration. Use JavaScript to batch independent
-  read-only lookups, run safe independent checks in parallel, and compact results
-  before sending them back to the model.
-- Keep outputs bounded and preserve file paths, line numbers, diagnostics and
-  command failures; do not hide errors to save tokens.
-- Never parallelize conflicting writes, Git mutations, state transitions,
-  or any operation that depends on another operation's result.
-- Respect the Codex sandbox and approval policy. Do not bypass either one.
-- If the experimental Code Mode host is unavailable, report it and use the
-  explicit documented fallback instead of silently claiming Code Mode ran.
-
 ## SDLC invariants
 
 - Agent role definitions remain in `.claude/agents/*.md` for both runners.
@@ -29,9 +16,9 @@ prompt loop or skip its human approval gate.
   do not assume the `.claude/hooks/` shell restrictions protect Codex.
 - Record actual test output, not invented evidence.
 
-## Provider routing
+## Running ASDLC
 
-- Use `--provider claude` to explicitly select the legacy Claude CLI.
+- Use `$asdlc` in Codex chat when the user explicitly requests the full pipeline. Claude Code uses `/factory`.
 - Use `--agent-provider reviewer=claude` (repeatable) for a hybrid pipeline.
 - The initial provider choice is checkpointed; do not change it during
   `--approve` or `--resume`.
@@ -39,22 +26,8 @@ prompt loop or skip its human approval gate.
   do not edit approved specifications or read held-out acceptance material
   while acting as the developer.
 
-## Useful commands
+## Checks
 
-- Tests: `python -m pytest runtime/tests -o asyncio_mode=auto`
-- Default pipeline: `asdlc-runtime <issue> "<requirement>"`
-- Legacy Claude pipeline: `ASDLC_PROVIDER=claude asdlc-runtime <issue> "<requirement>"`
-- Disable experimental Code Mode for CLI compatibility:
-  `ASDLC_CODE_MODE=0 asdlc-runtime <issue> "<requirement>"`
-
-See `docs/setup/codex-code-mode.md` for setup and limitations.
-
-For repeated codebase scans, `asdlc-runtime <issue> "<requirement>" --skill-cache`
-opts into a guarded cache backed by successful runs. It never skips approval
-or independent verification. See docs/skill-cache.md.
-
-When a trace-grounded capsule is supplied, use `asdlc-skillcache start` and
-`asdlc-skillcache continue` only for applicable tasks. Interpret its
-`needs_bindings`, `your_steps`, and `complete` reports; deoptimize any failing
-step to normal source-skill work. Docker is mandatory for compiled programs,
-and approval/QA/acceptance gates must never be skipped.
+- Tests: `python -m pytest runtime/tests -o asyncio_mode=auto`.
+- Check a saved issue: `asdlc-runtime <issue> --status`.
+- See [setup](README.md) for the standard workflow and opt-in experiments.

@@ -160,5 +160,5 @@ async def test_codex_subprocess_receives_role_instructions(real_config, monkeypa
     assert "Product Agent" in captured["prompt"]
     assert "Make a PRD" in captured["prompt"]
     assert "--sandbox" in captured["args"]
-    assert "features.code_mode=true" in captured["args"]
-    assert "features.code_mode_only=true" in captured["args"]
+    assert "features.code_mode=false" in captured["args"]
+    assert "features.code_mode_only=false" in captured["args"]

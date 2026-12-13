@@ -19,16 +19,16 @@ def test_defaults(monkeypatch):
     assert cfg.checkpoint_backend == "sqlite"
     assert cfg.max_iterations == 3
     assert cfg.provider == "codex"
-    assert cfg.code_mode is True
+    assert cfg.code_mode is False
 
 
 def test_backend_and_code_mode_overrides(monkeypatch):
     _reset(monkeypatch)
     monkeypatch.setenv("ASDLC_AGENT_BACKEND", "claude")
-    monkeypatch.setenv("ASDLC_CODE_MODE", "off")
+    monkeypatch.setenv("ASDLC_CODE_MODE", "on")
     cfg = load_config()
     assert cfg.provider == "claude"
-    assert cfg.code_mode is False
+    assert cfg.code_mode is True
 
 
 def test_invalid_agent_backend(monkeypatch):

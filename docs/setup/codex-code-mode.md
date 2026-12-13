@@ -1,9 +1,6 @@
-# Codex Code Mode — primary execution backend
+# Codex Code Mode (experimental)
 
-This kit uses the experimental Codex JavaScript Code Mode by default for all
-LangGraph agent nodes. Its project settings live in `.codex/config.toml`,
-and `runtime/codex_runner.py` forces the same Code Mode flags for headless
-`codex exec` sessions, including workspaces where project config is untrusted.
+Opt in with `ASDLC_CODE_MODE=1` when starting an ASDLC run. The runtime passes the Code Mode flags to its headless sessions.
 
 ## Prerequisites
 
@@ -22,38 +19,17 @@ command -v codex-code-mode-host
 python -m pytest runtime/tests
 ```
 
-Start the default Codex pipeline:
+Start an experimental run:
 
 ```bash
-asdlc-runtime auth-api "Build an authentication API"
-asdlc-runtime auth-api --approve
+ASDLC_CODE_MODE=1 asdlc-runtime auth-api "Build an authentication API"
+ASDLC_CODE_MODE=1 asdlc-runtime auth-api --approve
 ```
 
-Inside a trusted Codex project, launching `codex` normally also uses the
-project default Code Mode. Codex only loads project configuration for trusted
-workspaces. The headless runtime passes explicit flags independently.
-
-## Compatibility switches
-
-If the binary does not support Code Mode or its host is missing, run Codex
-without Code Mode until a compatible version is installed:
+For interactive experimentation, enable both flags when launching Codex:
 
 ```bash
-ASDLC_CODE_MODE=0 asdlc-runtime auth-api "Build an authentication API"
-```
-
-To select the original Claude backend (or a hybrid pipeline):
-
-```bash
-asdlc-runtime auth-api "Build an authentication API" --provider claude
-asdlc-runtime auth-api "Build an authentication API" --agent-provider reviewer=claude
-```
-
-To disable experimental Code Mode in an interactive Codex session, override
-the project config explicitly:
-
-```bash
-codex -c features.code_mode=false -c features.code_mode_only=false
+codex -c features.code_mode=true -c features.code_mode_only=true
 ```
 
 Codex uses its default model unless a model override is explicitly set through

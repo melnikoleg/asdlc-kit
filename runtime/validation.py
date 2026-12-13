@@ -36,7 +36,7 @@ _DENY_PATTERNS = (
 )
 
 _FIELD_RE = re.compile(
-    r"^\s*[-*]?\s*(Validation|Acceptance|E2E|Start|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
+    r"^\s*[-*]?\s*(Validation|Acceptance|Type|E2E|Start|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
     re.MULTILINE,
 )
 
@@ -65,9 +65,14 @@ def parse_validation_commands(plan_text: str) -> list[str]:
     return commands
 
 
-def load_strategy(path: Path) -> dict[str, list[str]]:
-    """Parse TEST_STRATEGY.md; ``{}`` if the planner did not write one."""
-    return parse_fields(path.read_text(encoding="utf-8")) if path.is_file() else {}
+def load_strategy(docs: Path) -> dict[str, list[str]]:
+    plan = docs / "PLAN.md"
+    fields = parse_fields(plan.read_text(encoding="utf-8")) if plan.is_file() else {}
+    legacy = docs / "TEST_STRATEGY.md"
+    # Existing checkpoints may still store the app commands in a separate file.
+    if not fields.get("Type") and legacy.is_file():
+        return parse_fields(legacy.read_text(encoding="utf-8"))
+    return fields
 
 
 def is_destructive(command: str) -> bool:
@@ -231,9 +236,15 @@ def running_app(
                 time.sleep(0.5)
             yield
         finally:
-            if stop:
-                run_command(stop, cwd, timeout=30)
-            _kill_group(proc)
+            stopped = False
+            if stop and run_command(stop, cwd, timeout=30)["passed"]:
+                try:
+                    proc.wait(timeout=5)
+                    stopped = True
+                except subprocess.TimeoutExpired:
+                    pass
+            if not stopped:
+                _kill_group(proc)
 
 
 def run_with_app(
@@ -266,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a command is required after --")
 
     config = load_config()
-    strategy = load_strategy(config.docs_for(validate_issue(args.issue)) / "TEST_STRATEGY.md")
+    strategy = load_strategy(config.docs_for(validate_issue(args.issue)))
     result = next(iter(run_with_app([command], strategy, config.repo_root).values()))
     print(result["output"])
     return result["exit_code"] if result["exit_code"] > 0 else (0 if result["passed"] else 1)

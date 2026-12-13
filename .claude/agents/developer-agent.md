@@ -20,7 +20,7 @@ Sections:
 - Known Limitations
 
 ## E2E
-Make every `E2E:` command in docs/{issue}/TEST_STRATEGY.md pass. Run it with
+Make every `E2E:` command in the test strategy in docs/{issue}/PLAN.md pass. Run it with
 `asdlc-e2e {issue} -- <command>`: it boots the app (Start/Healthcheck), runs the command, stops the app.
 Fix mode: the prompt lists failed commands with their output; fix those.
 

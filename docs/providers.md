@@ -18,7 +18,7 @@ already exist. It never overwrites a project's existing AGENTS.md.
 ## Common commands
 
 ~~~bash
-# 1) Codex Code Mode pipeline (default)
+# 1) Codex pipeline (default)
 asdlc-runtime auth-api "Build auth API" --specs
 
 # 2) Explicit Codex-only; Claude need not be installed
@@ -82,8 +82,8 @@ endpoint restore provider routing independently of concurrent HTTP requests.
 ## Operational and security notes
 
 - The explicitly selected Claude runner still uses headless `claude -p`.
-- The default Codex runner enables Code Mode / Code Mode Only when supported.
-  For incompatible builds use `ASDLC_CODE_MODE=0`. See [Code Mode setup](setup/codex-code-mode.md).
+- Codex Code Mode is experimental. Enable it explicitly with `ASDLC_CODE_MODE=1`.
+  See [Code Mode setup](setup/codex-code-mode.md).
 - The Codex adapter uses `codex exec --json --sandbox workspace-write` for
   modifying agents and read-only mode for read-only roles. It passes the
   complete role prompt through stdin and parses JSONL final messages and usage.

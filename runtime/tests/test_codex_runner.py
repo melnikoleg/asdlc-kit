@@ -1,4 +1,4 @@
-"""Codex JSONL parsing and the default headless Code Mode runner."""
+"""Codex JSONL parsing and headless tool modes."""
 
 import json
 
@@ -47,6 +47,8 @@ def test_codex_does_not_use_claude_frontmatter_models(real_config):
 
 @pytest.mark.asyncio
 async def test_codex_runner_uses_code_mode_and_parses_verdict(real_config, monkeypatch):
+    from dataclasses import replace
+
     calls = {}
 
     class FakeProc:
@@ -67,7 +69,7 @@ async def test_codex_runner_uses_code_mode_and_parses_verdict(real_config, monke
         return FakeProc()
 
     monkeypatch.setattr(codex_runner.asyncio, "create_subprocess_exec", fake_subprocess)
-    verdict = await run_agent("product", "make a plan", real_config)
+    verdict = await run_agent("product", "make a plan", replace(real_config, code_mode=True))
     assert verdict.ok
     assert verdict.usage.input_tokens == 9
     assert verdict.usage.num_turns == 1

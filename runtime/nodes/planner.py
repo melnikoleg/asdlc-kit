@@ -13,12 +13,13 @@ def _prompt(state: PipelineState, config: Config) -> str:
         f"Issue: {issue}\n"
         f"Read docs/{issue}/PRD.md and decompose it into docs/{issue}/PLAN.md. "
         f"Every phase MUST include a runnable 'Validation:' shell command. "
-        f"Also write docs/{issue}/TEST_STRATEGY.md (read docs/{issue}/CODEBASE_CONTEXT.md "
-        f"if present) as `Key: value` lines: Stack, Type (web-ui|http-api|cli|library), "
+        f"Add a Test Strategy section to PLAN.md (read docs/{issue}/CODEBASE_CONTEXT.md "
+        f"if present) with unbulleted `Key: value` lines: Stack, Type (web-ui|http-api|cli|library), "
         f"Layers (subset of unit, integration, api-e2e, ui-e2e), Tooling, and for "
         f"web-ui/http-api a foreground `Start:` command on a fixed port in 8700-8799, a "
-        f"`Healthcheck:` URL, and an `E2E:` command. Include a PLAN.md phase that "
-        f"installs the e2e tooling and one that writes the e2e tests. "
+        f"`Healthcheck:` URL, and an `E2E:` command. Use only necessary phases and "
+        f"include test setup only when needed. List public checks only; leave the "
+        f"choice of held-out checks to the independent acceptance author. "
         f"End with your JSON verdict."
     )
 
