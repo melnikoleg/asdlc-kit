@@ -8,6 +8,7 @@ Run with::
 Endpoints:
     POST /pipelines               {"issue", "requirement"} → start, returns pause/interrupt
     POST /pipelines/{issue}/approve  {"decision": "approve"|"cancel"} → resume
+    POST /pipelines/{issue}/resume   → resume from the last checkpoint
     GET  /pipelines/{issue}       → current state snapshot
 
 A single checkpointer is opened for the app's lifetime, so approvals can land
@@ -29,7 +30,8 @@ from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config
 from .dashboard import build_dashboard_data, render_html
 from .graph import build_graph
-from .state import new_state
+from .state import new_state, validate_issue
+from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
 
 _config = load_config()
 _state: dict[str, Any] = {}
@@ -49,6 +51,7 @@ app = FastAPI(title="asdlc-runtime", lifespan=lifespan)
 class StartRequest(BaseModel):
     issue: str
     requirement: str
+    worktree: str | None = None
     devops: bool = False
     specs: bool = False
     skill_cache: bool = False
@@ -71,9 +74,11 @@ def _shape(result: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "awaiting_approval",
             "interrupt": [getattr(i, "value", i) for i in interrupts],
+            "worktree": result.get("worktree"),
         }
     return {
         "status": result.get("phase"),
+        "worktree": result.get("worktree"),
         "provider": result.get("provider"),
         "skill_cache": result.get("skill_cache", False),
         "skill_cache_status": result.get("skill_cache_status"),
@@ -96,12 +101,26 @@ async def start(req: StartRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     config = replace(config, skill_cache_full=req.skill_cache,
                      skill_cache_match=req.skill_cache_match)
-    graph = build_graph(config, checkpointer=_state["checkpointer"])
-    result = await graph.ainvoke(initial, _thread(req.issue))
-    return _shape(result)
+    try:
+        with issue_lock(config, req.issue):
+            thread = _thread(req.issue)
+            cp = _state["checkpointer"]
+            snapshot = await build_graph(config, checkpointer=cp).aget_state(thread)
+            if snapshot.values:
+                raise HTTPException(status_code=409, detail="pipeline already exists")
+            config, owns = start_checkout(config, req.issue, req.worktree)
+            if owns or (config.repo_root / ".git").is_file():
+                initial.update(worktree=str(config.repo_root), owns_worktree=owns)
+            result = await build_graph(config, checkpointer=cp).ainvoke(initial, thread)
+            cleanup_checkout(config, result)
+            return _shape(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-async def _graph_for_saved(issue: str):
+async def _graph_for_saved(issue: str, *, require=True):
     """Rebuild routing from checkpointed choices; requests never cross-contaminate."""
     probe = build_graph(_config, checkpointer=_state["checkpointer"])
     snapshot = await probe.aget_state(_thread(issue))
@@ -113,21 +132,55 @@ async def _graph_for_saved(issue: str):
     )
     config = replace(config, skill_cache_full=bool(snapshot.values.get("skill_cache_full", False)),
                      skill_cache_match=snapshot.values.get("skill_cache_match", "exact"))
+    config = saved_checkout(config, snapshot.values, require=require)
     return build_graph(config, checkpointer=_state["checkpointer"]), snapshot
 
 
 @app.post("/pipelines/{issue}/approve")
 async def approve(issue: str, req: ApproveRequest) -> dict[str, Any]:
-    graph, snapshot = await _graph_for_saved(issue)
-    result = await graph.ainvoke(Command(resume=req.decision), _thread(issue))
-    return _shape(result)
+    if req.decision not in {"approve", "cancel"}:
+        raise HTTPException(status_code=400, detail="invalid decision")
+    try:
+        with issue_lock(_config, issue):
+            graph, snapshot = await _graph_for_saved(issue)
+            if not any(task.interrupts for task in snapshot.tasks) or "approval" not in snapshot.next:
+                raise HTTPException(status_code=409, detail="pipeline is not awaiting approval")
+            result = await graph.ainvoke(Command(resume=req.decision), _thread(issue))
+            cleanup_checkout(_config, result)
+            return _shape(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/pipelines/{issue}/resume")
+async def resume(issue: str) -> dict[str, Any]:
+    try:
+        with issue_lock(_config, issue):
+            graph, snapshot = await _graph_for_saved(issue, require=False)
+            if not snapshot.next or "approval" in snapshot.next:
+                return {"next": list(snapshot.next), **_shape(snapshot.values)}
+            graph, _ = await _graph_for_saved(issue)
+            result = await graph.ainvoke(None, _thread(issue))
+            cleanup_checkout(_config, result)
+            return _shape(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/pipelines/{issue}")
 async def status(issue: str) -> dict[str, Any]:
-    graph, snapshot = await _graph_for_saved(issue)
-    if not snapshot.values:
-        raise HTTPException(status_code=404, detail="pipeline not found")
+    try:
+        validate_issue(issue)
+        _, snapshot = await _graph_for_saved(issue, require=False)
+        cleanup_checkout(_config, snapshot.values, pending=bool(snapshot.next))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"next": list(snapshot.next), **_shape(snapshot.values)}
 
 

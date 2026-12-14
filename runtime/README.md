@@ -5,6 +5,27 @@ the **same** Claude Code agents defined in `.claude/agents/*.md` (through headle
 `claude -p`), but wires them into a LangGraph state machine so the *topology* is
 guaranteed by code rather than by the model's good will.
 
+## Parallel feature work
+
+Start Codex feature chats in **Worktree** mode. Codex creates the checkout on
+submission. Run ASDLC from that checkout to reuse it; HTTP callers can pass an
+existing linked checkout as `worktree` in the start request. Standalone CLI and
+HTTP starts create a new branch and checkout under `~/.codex/worktrees`
+(`ASDLC_WORKTREE_ROOT` can override the directory). Use the same issue name for
+status, approval, and resume. The checkpoint remains in the primary checkout
+by default and records the issue's checkout and provider.
+
+Use `ASDLC_TEST_PORT` when binding a test app and in health checks and clients.
+Use `ASDLC_TEST_DATA_DIR` for files or `ASDLC_TEST_RUN_ID` to name writable
+services such as a database or Compose project. The runner passes these values
+to Start, Healthcheck, test and Stop commands, and shuts down the app after the
+checks. Use `StartTimeout:` in seconds if the test app needs more startup time. Existing fixed-port plans keep their behavior and must be run serially.
+
+On completion or the next status check after merge, the runtime can remove a
+clean, merged worktree it created. It checks Git ancestry against the default
+branch. If you squash or rebase a merge, Git may not report the feature tip as
+an ancestor. Codex retains ownership of its own worktrees.
+
 ## Why this exists
 
 An LLM-driven orchestration (the model following a prose pipeline) is

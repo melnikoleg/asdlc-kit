@@ -18,6 +18,11 @@ prompt loop or skip its human approval gate.
 
 ## Running ASDLC
 
+Start each Codex implementation task in Worktree mode. If the task starts in
+the primary checkout, create and attach a dedicated worktree before editing.
+Use that checkout for the full task, including any ASDLC issue started from it. Test app commands
+must use the port and writable data location assigned to that test run.
+
 - Use `$asdlc` in Codex chat when the user explicitly requests the full pipeline. Claude Code uses `/factory`.
 - Use `--agent-provider reviewer=claude` (repeatable) for a hybrid pipeline.
 - The initial provider choice is checkpointed; do not change it during

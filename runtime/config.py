@@ -16,7 +16,12 @@ def _repo_root() -> Path:
     Walks up from this file so the package works regardless of the current
     working directory (CLI, server, tests).
     """
+    from .worktrees import checkout_root
+
     cwd = Path.cwd().resolve()
+    checkout = checkout_root(cwd)
+    if checkout:
+        return checkout
     for parent in (cwd, *cwd.parents):
         if (parent / ".claude").is_dir():
             return parent
@@ -54,11 +59,17 @@ class Config:
 
     @property
     def agents_dir(self) -> Path:
-        return self.repo_root / ".claude" / "agents"
+        from .worktrees import primary_checkout
+
+        path = self.repo_root / ".claude" / "agents"
+        return path if path.is_dir() else primary_checkout(self.repo_root) / ".claude" / "agents"
 
     @property
     def rules_dir(self) -> Path:
-        return self.repo_root / ".claude" / "rules"
+        from .worktrees import primary_checkout
+
+        path = self.repo_root / ".claude" / "rules"
+        return path if path.is_dir() else primary_checkout(self.repo_root) / ".claude" / "rules"
 
     @property
     def docs_dir(self) -> Path:
@@ -130,9 +141,10 @@ def load_config() -> Config:
     if backend == "postgres" and not db_url:
         raise ValueError("CHECKPOINT_BACKEND=postgres requires DB_URL to be set")
 
-    sqlite_path = Path(
-        os.environ.get("ASDLC_SQLITE_PATH", str(repo_root / ".asdlc" / "checkpoints.sqlite"))
-    )
+    from .worktrees import primary_checkout
+
+    primary = primary_checkout(repo_root)
+    sqlite_path = primary / os.environ.get("ASDLC_SQLITE_PATH", ".asdlc/checkpoints.sqlite")
 
     raw_iterations = os.environ.get("ASDLC_MAX_ITERATIONS", "3")
     try:
