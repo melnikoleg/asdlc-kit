@@ -7,9 +7,9 @@ guaranteed by code rather than by the model's good will.
 
 ## Parallel feature work
 
-Start Codex feature chats in **Worktree** mode. Codex creates the checkout on
-submission. Run ASDLC from that checkout to reuse it; HTTP callers can pass an
-existing linked checkout as `worktree` in the start request. Standalone CLI and
+Use a dedicated Git worktree for each feature. Use your coding agent's worktree
+support or create one with Git. Run ASDLC from that checkout to reuse it. HTTP
+callers can pass an existing linked checkout as `worktree` in the start request. Standalone CLI and
 HTTP starts create a new branch and checkout under `~/.codex/worktrees`
 (`ASDLC_WORKTREE_ROOT` can override the directory). Use the same issue name for
 status, approval, and resume. The checkpoint remains in the primary checkout

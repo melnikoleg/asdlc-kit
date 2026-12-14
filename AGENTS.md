@@ -16,12 +16,15 @@ prompt loop or skip its human approval gate.
   do not assume the `.claude/hooks/` shell restrictions protect Codex.
 - Record actual test output, not invented evidence.
 
-## Running ASDLC
+## Feature worktrees
 
-Start each Codex implementation task in Worktree mode. If the task starts in
-the primary checkout, create and attach a dedicated worktree before editing.
-Use that checkout for the full task, including any ASDLC issue started from it. Test app commands
-must use the port and writable data location assigned to that test run.
+Use a dedicated Git worktree for every feature, regardless of which coding agent
+you use or whether the feature uses ASDLC. Use the client's worktree support or
+create one with Git before editing. Run ASDLC and tests from the feature
+worktree. If tests need an app, use the test run's assigned port and writable
+data location.
+
+## Running ASDLC
 
 - Use `$asdlc` in Codex chat when the user explicitly requests the full pipeline. Claude Code uses `/factory`.
 - Use `--agent-provider reviewer=claude` (repeatable) for a hybrid pipeline.
