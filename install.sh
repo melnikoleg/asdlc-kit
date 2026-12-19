@@ -164,6 +164,7 @@ if [ "$MODE" = "project" ] && [ "$TARGET_DIR" != "$GLOBAL_DIR" ] && command -v p
     success "Runtime installed: $PROJ_DIR/.asdlc-venv/bin/asdlc-runtime"
   else
     warn "Runtime install failed - run: pip install $SCRIPT_DIR"
+    exit 1
   fi
 else
   warn "Runtime not installed - run: pip install $SCRIPT_DIR"

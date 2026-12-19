@@ -23,8 +23,10 @@ Include Risk Assessment at the end.
 Use unbulleted `Key: value` lines, one per line. Keep the keys exact:
 - `Stack:` detected/chosen stack; `Type:` web-ui | http-api | cli | library
 - `Layers:` subset of unit, integration, api-e2e, ui-e2e; `Tooling:` test tools
-- web-ui / http-api only: `Start:` foreground command on a fixed port in 8700-8799
-  (never daemonize), `Healthcheck:` URL that is DOWN before Start, optional `Stop:`,
+- Use `ASDLC_TEST_DATA_DIR` for writable test files and a database or schema named from
+  `ASDLC_TEST_RUN_ID`. Reference the same run settings in app and test commands.
+- web-ui / http-api only: `Start:` foreground command bound to `$ASDLC_TEST_PORT`
+  (never daemonize), a `Healthcheck:` URL using that port, optional `Stop:` and `StartTimeout:` (seconds),
   and `E2E:` the command that runs the e2e suite against the running app
 - cli / library: omit Start/Healthcheck; `E2E:` (optional) is a subprocess-style test command
 - ui-e2e uses Playwright with `webServer.reuseExistingServer: true` and the same Start

@@ -29,9 +29,10 @@ from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config, parse_agent_provider_args, required_providers
 from .graph import build_graph
 from .state import new_state, validate_issue
+from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
 
 
-def _print_interrupt(result: dict) -> bool:
+def _print_interrupt(result: dict, plan_path) -> bool:
     interrupts = result.get("__interrupt__") if isinstance(result, dict) else None
     if not interrupts:
         return False
@@ -40,7 +41,7 @@ def _print_interrupt(result: dict) -> bool:
         print("\n⏸  APPROVAL REQUIRED")
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
     issue = result["issue"]
-    print(f"\nPlan: docs/{issue}/PLAN.md")
+    print(f"\nPlan: {plan_path}")
     print(f"Next: asdlc-runtime {issue} --approve or --cancel")
     return True
 
@@ -67,6 +68,13 @@ async def _run(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    if args.status:
+        return await _run_locked(args, config, issue, followup)
+    with issue_lock(config, issue):
+        return await _run_locked(args, config, issue, followup)
+
+
+async def _run_locked(args, config, issue, followup):
     thread = {"configurable": {"thread_id": issue}}
     if followup and config.checkpoint_backend == "sqlite" and not config.sqlite_path.is_file():
         print(f"error: pipeline {issue!r} does not exist", file=sys.stderr)
@@ -87,8 +95,12 @@ async def _run(args: argparse.Namespace) -> int:
                 task.interrupts for task in snapshot.tasks
             )
             state = snapshot.values
+            config = saved_checkout(config, state, require=not args.status and bool(snapshot.next))
             if args.status or (args.resume and (awaiting_approval or not snapshot.next)):
                 phase = "awaiting_approval" if awaiting_approval else state["phase"]
+                cleanup_checkout(config, state, pending=bool(snapshot.next))
+                if state.get("worktree"):
+                    print(f"Worktree: {state['worktree']}")
                 print(f"{issue}: {phase} (provider: {state.get('provider', 'claude')})")
                 if state.get("agent_providers"):
                     print(f"Provider overrides: {json.dumps(state['agent_providers'], sort_keys=True)}")
@@ -153,10 +165,17 @@ async def _run(args: argparse.Namespace) -> int:
             except ValueError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 2
+            config, owns = start_checkout(config, issue)
+            if owns or (config.repo_root / ".git").is_file():
+                initial.update(worktree=str(config.repo_root), owns_worktree=owns)
+            if initial.get("worktree"):
+                print(f"Worktree: {config.repo_root}")
+            graph = build_graph(config, checkpointer=cp)
             result = await graph.ainvoke(initial, thread)
 
-        if _print_interrupt(result):
+        if _print_interrupt(result, config.docs_for(issue) / "PLAN.md"):
             return 0
+        cleanup_checkout(config, result)
         _print_final(result)
         return 0 if result.get("phase") == "done" else 1
 
@@ -183,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return asyncio.run(_run(args))
-    except RuntimeError as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         if not args.status:
             print(f"Check the saved stage: asdlc-runtime {args.issue} --status", file=sys.stderr)

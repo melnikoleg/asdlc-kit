@@ -9,16 +9,21 @@ records the real exit code and output as a fact in state.
 from __future__ import annotations
 
 import argparse
+import asyncio
+import fcntl
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+from uuid import uuid4
 from contextlib import contextmanager
 from pathlib import Path
+from string import Template
 from typing import Any, Iterator
 
 # Mirror of .claude/hooks/block-destructive.sh — even though commands come from
@@ -36,7 +41,7 @@ _DENY_PATTERNS = (
 )
 
 _FIELD_RE = re.compile(
-    r"^\s*[-*]?\s*(Validation|Acceptance|Type|E2E|Start|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
+    r"^\s*[-*]?\s*(Validation|Acceptance|Type|E2E|Start|StartTimeout|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
     re.MULTILINE,
 )
 
@@ -96,7 +101,7 @@ def _bounded_output(output: str, limit: int) -> str:
     return output[:half] + marker + output[-half:]
 
 
-def run_command(command: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
+def run_command(command: str, cwd: Path, timeout: int = 600, *, env=None) -> dict[str, Any]:
     """Run one shell command, capturing real output. Never raises on non-zero exit."""
     if is_destructive(command):
         return {
@@ -113,6 +118,7 @@ def run_command(command: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
         output = (proc.stdout or "") + (proc.stderr or "")
         return {
@@ -164,7 +170,7 @@ def run_validation(plan_path: Path, cwd: Path, timeout: int = 600) -> dict[str, 
     commands = parse_validation_commands(plan_path.read_text(encoding="utf-8"))
     if not commands:
         return misconfigured(f"no `Validation:` lines in {plan_path.name}")
-    return {cmd: run_command(cmd, cwd, timeout) for cmd in commands}
+    return run_with_app(commands, {}, cwd, timeout)
 
 
 def all_passed(results: dict[str, dict[str, Any]]) -> bool:
@@ -178,14 +184,15 @@ class AppStartError(RuntimeError):
     """The app declared by TEST_STRATEGY.md did not come up healthy."""
 
 
-def _healthy(check: str, cwd: Path) -> bool:
+def _healthy(check: str, cwd: Path, env) -> bool:
     if check.startswith(("http://", "https://")):
+        check = Template(check).safe_substitute(env)
         try:
             with urllib.request.urlopen(check, timeout=3) as resp:  # noqa: S310 - local healthcheck
                 return 200 <= resp.status < 400
         except OSError:
             return False
-    return run_command(check, cwd, timeout=30)["passed"]
+    return run_command(check, cwd, timeout=30, env=env)["passed"]
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -202,30 +209,73 @@ def _kill_group(proc: subprocess.Popen) -> None:
 
 
 @contextmanager
+def _test_env(start_app):
+    with tempfile.TemporaryDirectory(prefix="asdlc-test-") as data:
+        env = {
+            **os.environ,
+            "ASDLC_TEST_DATA_DIR": data,
+            "ASDLC_TEST_RUN_ID": uuid4().hex,
+            "TMPDIR": data,
+        }
+        env.pop("ASDLC_TEST_PORT", None)
+        if not start_app:
+            yield env
+            return
+        lock_dir = Path(tempfile.gettempdir()) / f"asdlc-test-ports-{os.getuid()}"
+        lock_dir.mkdir(mode=0o700, exist_ok=True)
+        for _ in range(32):
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+                lock = (lock_dir / str(port)).open("a")
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    lock.close()
+                    continue
+            with lock:
+                yield {**env, "ASDLC_TEST_PORT": str(port)}
+            return
+        raise AppStartError("could not reserve a port for the test app")
+
+
+@contextmanager
 def running_app(
     strategy: dict[str, list[str]], cwd: Path, start_timeout: int = 90
-) -> Iterator[None]:
+) -> Iterator[dict[str, str]]:
+    start = (strategy.get("Start") or [None])[0]
+    with _test_env(bool(start)) as env:
+        if start:
+            if strategy.get("StartTimeout"):
+                value = strategy["StartTimeout"][0]
+                if not value.isascii() or not value.isdecimal() or len(value) > 4 or int(value) == 0:
+                    raise AppStartError("StartTimeout must be a positive number of seconds (1–9999)")
+                start_timeout = int(value)
+            with _running_app(strategy, cwd, start, start_timeout, env):
+                yield env
+        else:
+            yield env
+
+
+@contextmanager
+def _running_app(strategy, cwd, start, start_timeout, env) -> Iterator[None]:
     """Boot the app (``Start``), wait for ``Healthcheck``, tear it down after.
 
     No ``Start`` declared (cli/library) -> no-op. Refuses to start when the
     healthcheck already answers, so a stale server is never mistaken for ours.
     """
-    start = (strategy.get("Start") or [None])[0]
-    if not start:
-        yield
-        return
     check = (strategy.get("Healthcheck") or [None])[0]
     stop = (strategy.get("Stop") or [None])[0]
     for cmd in (start, stop):
         if cmd and is_destructive(cmd):
             raise AppStartError(f"BLOCKED: destructive command refused: {cmd}")
-    if check and _healthy(check, cwd):
+    if check and _healthy(check, cwd, env):
         raise AppStartError(f"healthcheck {check} already answers before Start - stale server or port in use")
 
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
             start, shell=True, cwd=str(cwd), stdin=subprocess.DEVNULL,
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env,
         )
 
         def tail() -> str:
@@ -237,7 +287,7 @@ def running_app(
             while check:
                 if proc.poll() is not None:
                     raise AppStartError(f"app exited early (code {proc.returncode}):\n{tail()}")
-                if _healthy(check, cwd):
+                if _healthy(check, cwd, env):
                     break
                 if time.monotonic() > deadline:
                     raise AppStartError(f"app not healthy after {start_timeout}s:\n{tail()}")
@@ -245,7 +295,7 @@ def running_app(
             yield
         finally:
             stopped = False
-            if stop and run_command(stop, cwd, timeout=30)["passed"]:
+            if stop and run_command(stop, cwd, timeout=30, env=env)["passed"]:
                 try:
                     proc.wait(timeout=5)
                     stopped = True
@@ -264,8 +314,8 @@ def run_with_app(
 ) -> dict[str, dict[str, Any]]:
     """Run ``commands`` while the declared app is up. Keyed by command string."""
     try:
-        with running_app(strategy, cwd, start_timeout):
-            return {cmd: run_command(cmd, cwd, timeout) for cmd in commands}
+        with running_app(strategy, cwd, start_timeout) as env:
+            return {cmd: run_command(cmd, cwd, timeout, env=env) for cmd in commands}
     except AppStartError as exc:
         key = (strategy.get("Start") or ["app start"])[0]
         return {key: {"command": key, "exit_code": -1, "output": str(exc), "passed": False}}
@@ -273,8 +323,11 @@ def run_with_app(
 
 def main(argv: list[str] | None = None) -> int:
     """``asdlc-e2e <issue> -- <cmd...>``: run one command against the booted app."""
+    from .checkpoint import open_checkpointer
     from .config import load_config
+    from .graph import build_graph
     from .state import validate_issue
+    from .worktrees import saved_checkout
 
     parser = argparse.ArgumentParser(prog="asdlc-e2e", description=main.__doc__)
     parser.add_argument("issue")
@@ -285,7 +338,21 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("a command is required after --")
 
     config = load_config()
-    strategy = load_strategy(config.docs_for(validate_issue(args.issue)))
+    issue = validate_issue(args.issue)
+
+    async def checkout():
+        if config.checkpoint_backend == "sqlite" and not config.sqlite_path.is_file():
+            return config
+        async with open_checkpointer(config) as cp:
+            graph = build_graph(config, checkpointer=cp)
+            snapshot = await graph.aget_state({"configurable": {"thread_id": issue}})
+            return saved_checkout(config, snapshot.values)
+
+    try:
+        config = asyncio.run(checkout())
+    except RuntimeError as exc:
+        parser.exit(1, f"error: {exc}\n")
+    strategy = load_strategy(config.docs_for(issue))
     result = next(iter(run_with_app([command], strategy, config.repo_root).values()))
     print(result["output"])
     return result["exit_code"] if result["exit_code"] > 0 else (0 if result["passed"] else 1)

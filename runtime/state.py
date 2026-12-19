@@ -53,7 +53,7 @@ def validate_issue(issue: str) -> str:
     used unescaped as a filesystem path segment, so it must never contain path
     separators, ``..``, or whitespace.
     """
-    if not isinstance(issue, str) or not _ISSUE_RE.match(issue) or ".." in issue:
+    if not isinstance(issue, str) or not _ISSUE_RE.fullmatch(issue) or ".." in issue:
         raise ValueError(
             "issue must be a slug matching [a-z0-9._-] (1-100 chars), "
             f"with no path separators or '..'; got {issue!r}"
@@ -89,6 +89,8 @@ class PipelineState(TypedDict, total=False):
     phase: Phase
     iteration: int
     approved: bool
+    worktree: str
+    owns_worktree: bool
     devops: bool
     specs: bool
     skill_cache: bool
