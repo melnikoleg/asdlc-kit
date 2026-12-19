@@ -13,6 +13,7 @@ from ..specifications import SPEC_TAMPERED, SPEC_INVALID
 from ..state import PipelineState, now_iso
 from ..validation import MISCONFIGURED, all_passed
 from ._common import base_update
+from .validate import ENVIRONMENT_BLOCKED
 
 
 def make_escalate_node(config: Config):
@@ -37,6 +38,8 @@ def make_escalate_node(config: Config):
             reason = f"Specification runner misconfigured: {spec_validation[SPEC_INVALID]['output']}"
         elif cancelled:
             reason = "Human cancelled at the approval gate."
+        elif ENVIRONMENT_BLOCKED in spec_validation:
+            reason = f"Test environment blocked: {spec_validation[ENVIRONMENT_BLOCKED]['output']}"
         elif misconfigured:
             reason = f"Gate misconfigured — {misconfigured}."
         elif held_out_failed:
@@ -62,7 +65,10 @@ def make_escalate_node(config: Config):
         ]
         (docs / "ESCALATION.md").write_text("\n".join(lines), encoding="utf-8")
 
-        update = base_update(state, "escalated", config)
+        environment = spec_validation.get(ENVIRONMENT_BLOCKED)
+        error = environment["output"] if environment else None
+        update = base_update({**state, "environment_error": error}, "escalated", config)
+        update["environment_error"] = error
         update["artifacts"] = [f"docs/{issue}/ESCALATION.md"]
         return update
 

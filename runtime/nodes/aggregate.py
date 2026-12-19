@@ -13,6 +13,7 @@ from typing import Any
 from ..config import Config
 from ..state import PipelineState, review_agents
 from ._common import base_update
+from .validate import NON_RETRYABLE_CHECKS
 
 
 def _failing(state: PipelineState) -> list[str]:
@@ -28,6 +29,9 @@ def make_aggregate_node(config: Config):
             update["failing_agents"] = []
             return update
 
+        if NON_RETRYABLE_CHECKS.intersection(state.get("validation", {})):
+            return base_update(state, "escalated", config) | {"failing_agents": failing}
+
         new_iter = state.get("iteration", 0) + 1
         escalating = new_iter > config.max_iterations
         update = base_update(state, "escalated" if escalating else "fix", config)
@@ -42,6 +46,8 @@ def make_route_after_aggregate(config: Config):
     """Conditional edge: 'readiness' | 'developer' | 'escalate'."""
 
     def _route(state: PipelineState) -> str:
+        if NON_RETRYABLE_CHECKS.intersection(state.get("validation", {})):
+            return "escalate"
         if not state.get("failing_agents"):
             return "readiness"
         if state.get("iteration", 0) > config.max_iterations:

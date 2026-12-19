@@ -99,14 +99,14 @@ class PipelineState(TypedDict, total=False):
     agent_providers: dict[str, str]
     spec_hash: str | None
     spec_error: str | None
+    environment_error: str | None
     # HEAD before the developer's first pass: the reviewer diffs against it.
     base_sha: str | None
     failing_agents: list[str]
     artifacts: Annotated[list[str], _append_unique]
-    # verdicts and validation are written concurrently by fan-out nodes,
-    # so they use a merge reducer to avoid clobbering each other.
+    # Review agents write verdicts in parallel. Validation is replaced on each run.
     verdicts: Annotated[dict[str, str], _merge_dict]
-    validation: Annotated[dict[str, dict[str, Any]], _merge_dict]
+    validation: dict[str, dict[str, Any]]
     # Held-out acceptance results (deterministic, run once by the gate node).
     acceptance: Annotated[dict[str, dict[str, Any]], _merge_dict]
     # One record per agent run (token/cost/timing), accumulated across the
@@ -182,6 +182,7 @@ _STATE_JSON_FIELDS = (
     "agent_providers",
     "spec_hash",
     "spec_error",
+    "environment_error",
     "failing_agents",
     "artifacts",
     "started_at",

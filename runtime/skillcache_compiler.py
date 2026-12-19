@@ -10,9 +10,14 @@ import asyncio
 import json
 import os
 import tempfile
+import time
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from .claude_runner import Usage, _usage_from_payload
+from .codex_runner import parse_codex_events
 from .skillcache_capsule import (
     CapsuleError, capsule_id, digest, public_capsule, validate_capsule,
 )
@@ -45,7 +50,7 @@ programs={}, steps of model instructions and verification where grounded.
 """
 
 
-async def _invoke_provider(provider: str, prompt: str) -> str:
+async def _invoke_provider(provider: str, prompt: str) -> tuple[str, Usage]:
     """Generate candidate in a fresh directory without access to source repo."""
     with tempfile.TemporaryDirectory(prefix="asdlc-compiler-") as cwd:
         if provider == "codex":
@@ -71,23 +76,22 @@ async def _invoke_provider(provider: str, prompt: str) -> str:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(prompt.encode() if use_stdin else None), timeout=180
             )
-        except (FileNotFoundError, asyncio.TimeoutError) as exc:
-            raise CapsuleError("compiler CLI missing or timed out") from exc
+        except asyncio.TimeoutError as exc:
+            with suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+            raise CapsuleError("compiler CLI timed out") from exc
+        except FileNotFoundError as exc:
+            raise CapsuleError("compiler CLI missing") from exc
         if proc.returncode:
             raise CapsuleError("compiler execution failed: " + sanitize(stderr.decode())[:400])
         if provider == "claude":
             payload = json.loads(stdout)
-            return str(payload.get("result", ""))
-        message = ""
-        for line in stdout.decode(errors="replace").splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            item = event.get("item") if isinstance(event, dict) else None
-            if isinstance(item, dict) and item.get("type") == "agent_message":
-                message = str(item.get("text", ""))
-        return message
+            return str(payload.get("result", "")), _usage_from_payload(payload, None)
+        try:
+            return parse_codex_events(stdout.decode(errors="replace"))
+        except (RuntimeError, ValueError) as exc:
+            raise CapsuleError("compiler returned no usable Codex result") from exc
 
 
 def _decode_candidate(text: str) -> dict[str, Any]:
@@ -159,7 +163,9 @@ def find_capsules(root: Path, role: str, request: str, workspace_hash: str,
 async def compile_observation(*, root: Path, role: str, provider: str,
                               request: str, workspace_hash: str,
                               source_skill: str, trace: dict[str, Any],
-                              sandbox: str = "docker") -> tuple[Path | None, str]:
+                              sandbox: str = "docker",
+                              on_usage: Callable[[Usage], None] | None = None
+                              ) -> tuple[Path | None, str]:
     """Compile and replay a successful observed invocation, or fallback cleanly."""
     if trace.get("successful") is not True or not trace.get("events"):
         return None, "no successful trace available"
@@ -179,10 +185,23 @@ async def compile_observation(*, root: Path, role: str, provider: str,
         "observed_trace": trace["events"],
     }
     prompt = PROMPT + "\n\nOBSERVATION:\n" + json.dumps(request_payload, ensure_ascii=False)
+
+    async def invoke(candidate_prompt: str) -> str:
+        started = time.monotonic()
+        usage = Usage(provider=provider, attempts=1, unpriced_calls=1, unmeasured_calls=1)
+        try:
+            text, usage = await _invoke_provider(provider, candidate_prompt)
+            return text
+        finally:
+            usage.compiler_calls = 1
+            usage.duration_ms = round((time.monotonic() - started) * 1000)
+            if on_usage is not None:
+                on_usage(usage)
+
     last_error = ""
     for attempt in range(3):
         try:
-            text = await _invoke_provider(provider, prompt)
+            text = await invoke(prompt)
             candidate = _decode_candidate(text)
             candidate["schema_version"] = 1
             candidate["role"] = role
@@ -199,7 +218,7 @@ async def compile_observation(*, root: Path, role: str, provider: str,
         prompt += "\n\nPrevious capsule failed host qualification. Repair without changing request scope. Diagnostics: " + last_error[:900]
     # Repair budget exhausted: accept a textual procedure only if valid.
     try:
-        text = await _invoke_provider(provider, prompt +
+        text = await invoke(prompt +
             "\n\nHybrid qualification exhausted. Return a TEXTUAL capsule (no programs).")
         candidate = _decode_candidate(text)
         candidate["schema_version"] = 1

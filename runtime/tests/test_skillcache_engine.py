@@ -241,8 +241,11 @@ def test_prompt_key_lifts_issue_only():
 @pytest.mark.asyncio
 async def test_trace_grounded_compiler_retries_and_publishes(tmp_path, monkeypatch):
     from runtime import skillcache_compiler
+    from runtime.claude_runner import Usage
+
     generated = capsule(workspace=tmp_path)
     calls = []
+    usage_records = []
     event_loop_thread = threading.get_ident()
 
     def check_off_loop(*args, **kwargs):
@@ -253,7 +256,9 @@ async def test_trace_grounded_compiler_retries_and_publishes(tmp_path, monkeypat
 
     async def fake_provider(provider, prompt):
         calls.append(prompt)
-        return json.dumps(generated)
+        if len(calls) == 1:
+            return "invalid JSON", Usage(input_tokens=20, attempts=1, unpriced_calls=1)
+        return json.dumps(generated), Usage(input_tokens=30, attempts=1, unpriced_calls=1)
 
     monkeypatch.setattr(skillcache_compiler, "_invoke_provider", fake_provider)
     trace = {"successful": True, "events": [{"kind": "terminal",
@@ -261,12 +266,15 @@ async def test_trace_grounded_compiler_retries_and_publishes(tmp_path, monkeypat
     path, detail = await compile_observation(
         root=tmp_path, role="codebase", provider="codex",
         request="same request", workspace_hash=workspace_fingerprint(tmp_path),
-        source_skill="# Sample skill", trace=trace, sandbox="local-test"
+        source_skill="# Sample skill", trace=trace, sandbox="local-test",
+        on_usage=usage_records.append,
     )
     assert path is not None, detail
     obj = json.loads(path.read_text())
     assert "examples" not in obj and obj["form"] == "hybrid"
-    assert len(calls) == 1
+    assert len(calls) == 2
+    assert [usage.input_tokens for usage in usage_records] == [20, 30]
+    assert all(usage.compiler_calls == 1 for usage in usage_records)
 
 
 @pytest.mark.asyncio

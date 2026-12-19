@@ -5,12 +5,18 @@ LangGraph approval, contracts, QA, or held-out acceptance.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
 
+from .agent_loader import load_agent
+from .claude_runner import Usage
 from .config import Config, validate_provider
 
 CACHEABLE_ROLES = frozenset({
@@ -92,6 +98,22 @@ def _instruct_from_capsule(capsule: dict, root: Path) -> str:
     )
 
 
+def _docker_image_ready() -> bool:
+    from .skillcache_executor import DEFAULT_DOCKER_IMAGE
+
+    docker = shutil.which("docker")
+    if docker is None:
+        return False
+    try:
+        result = subprocess.run(
+            [docker, "image", "inspect", DEFAULT_DOCKER_IMAGE],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 async def run_agent(node: str, prompt: str, config: Config):
     provider = validate_provider(config.agent_providers.get(node, config.provider))
     is_cached = bool(config.skill_cache_full and node in CACHEABLE_ROLES)
@@ -100,6 +122,8 @@ async def run_agent(node: str, prompt: str, config: Config):
     request = _task_request(node, prompt, config.repo_root) if is_cached else None
     observations = []
     hit = False
+    docker_ready = is_cached and request is not None and await asyncio.to_thread(_docker_image_ready)
+    agent_prompt = prompt
     if is_cached and request is not None:
         from .skill_cache import workspace_fingerprint
         from .skillcache_compiler import find_capsules
@@ -109,23 +133,50 @@ async def run_agent(node: str, prompt: str, config: Config):
                 config.repo_root, node, request, before,
                 match_mode=config.skill_cache_match
             )
-            if prior:
+            capsule = next((item for item in prior if docker_ready or item["form"] == "textual"), None)
+            if capsule is not None:
                 hit = True
-                prompt += _instruct_from_capsule(prior[0], config.repo_root)
-        from .skillcache_capture import BUFFER
-        buffer_token = BUFFER.set([])
+                agent_prompt += _instruct_from_capsule(capsule, config.repo_root)
+        if docker_ready:
+            from .skillcache_capture import BUFFER
+            buffer_token = BUFFER.set([])
+    cli = "codex" if provider == "codex" else "claude"
+    facts = [
+        f"{cli} CLI on PATH: {'yes' if shutil.which(cli) else 'no'}",
+        f"host workspace writable: {'yes' if os.access(config.repo_root, os.W_OK) else 'no'}",
+    ]
+    if provider == "codex":
+        from .codex_runner import codex_sandbox
+        facts.extend((
+            f"Codex sandbox: {codex_sandbox(load_agent(node, config))}",
+            f"Code Mode requested: {'yes' if config.code_mode else 'no'}",
+        ))
+    if is_cached:
+        facts.append(f"SkillCache Docker image ready: {'yes' if docker_ready else 'no'}")
+    agent_prompt = (
+        "Runtime capabilities (apply existing role restrictions): "
+        + ", ".join(facts) + "\n\n" + agent_prompt
+    )
     try:
         if provider == "codex":
             from .codex_runner import run_agent as underlying
         else:
             from .claude_runner import run_agent as underlying
-        result = await underlying(node, prompt, config)
+        result = await underlying(node, agent_prompt, config)
     finally:
         if buffer_token is not None:
             from .skillcache_capture import BUFFER
             observations = list(BUFFER.get() or [])
             BUFFER.reset(buffer_token)
-    if not is_cached or hit or not observations or not before or not result.ok:
+    if not is_cached or not result.ok:
+        return result
+    if result.usage is not None:
+        result.usage.capsule_offered = hit
+    if hit:
+        return result
+    if not docker_ready or not observations or not before:
+        if result.usage is not None:
+            result.usage.compiler_outcome = "no_docker" if not docker_ready else "no_eligible_trace"
         return result
 
     # Never compile a changed source tree, unsuccessful run, or unobserved
@@ -133,15 +184,10 @@ async def run_agent(node: str, prompt: str, config: Config):
     from .skill_cache import workspace_fingerprint
     if (workspace_fingerprint(config.repo_root) != before
             or _task_request(node, prompt, config.repo_root) != request):
+        if result.usage is not None:
+            result.usage.compiler_outcome = "workspace_changed"
         return result
-    # Automatic qualification requires an actual isolated executor. Never
-    # spend extra model calls inventing programs that cannot be safely run.
-    import shutil
-    if not shutil.which("docker"):
-        return result
-    from .skillcache_trace import observation
     from .skillcache_compiler import compile_observation
-    from .agent_loader import load_agent
     trace = {
         "schema_version": 1, "role": node, "provider": provider,
         "successful": True, "events": observations,
@@ -153,17 +199,23 @@ async def run_agent(node: str, prompt: str, config: Config):
         target.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps(trace, ensure_ascii=False)
         if len(data.encode("utf-8")) <= 128 * 1024:
-            import os
             with target.open("x", encoding="utf-8") as f:
                 f.write(data)
             os.chmod(target, 0o600)
-        await compile_observation(
+        def record_usage(usage: Usage) -> None:
+            result.usage = result.usage.merge(usage) if result.usage is not None else usage
+
+        capsule_path, detail = await compile_observation(
             root=config.repo_root, role=node, provider=provider,
             request=request, workspace_hash=before,
             source_skill=load_agent(node, config).body,
-            trace=trace,
+            trace=trace, on_usage=record_usage,
         )
+        if result.usage is not None:
+            result.usage.compiler_outcome = detail if capsule_path else "fallback"
     except Exception:
+        if result.usage is not None:
+            result.usage.compiler_outcome = "fallback"
         # Cache is an optimization. Never convert a valid agent result to
         # FAILED because cache infrastructure is unavailable.
         pass

@@ -64,7 +64,7 @@ def _cost(n: Any) -> str:
     try:
         return f"${float(n):,.4f}"
     except (TypeError, ValueError):
-        return "$0.0000"
+        return "—"
 
 
 def _dur(ms: Any) -> str:
@@ -96,7 +96,8 @@ def _status_chip(status: str) -> str:
 def _stat_tiles(totals: dict[str, Any], pipelines: int) -> str:
     tiles = [
         ("Total tokens", _int(totals.get("total_tokens"))),
-        ("Cost", _cost(totals.get("cost_usd"))),
+        ("Reported cost", _cost(totals.get("cost_usd"))),
+        ("Unpriced calls", _int(totals.get("unpriced_calls"))),
         ("Agent runs", _int(totals.get("runs"))),
         ("Total time", _dur(totals.get("duration_ms"))),
         ("Pipelines", _int(pipelines)),

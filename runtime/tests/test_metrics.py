@@ -28,7 +28,7 @@ def test_build_metric_from_usage():
 def test_build_metric_handles_missing_usage():
     m = build_metric("product", "FAILED", None, iteration=0)
     assert m["total_tokens"] == 0
-    assert m["cost_usd"] == 0
+    assert m["cost_usd"] is None
     assert m["agent"] == "product-agent"
 
 
@@ -96,3 +96,25 @@ def test_economics_lines_reports_cost_and_mix():
 
 def test_economics_lines_empty():
     assert economics_lines([]) == ["- (no usage metrics captured — mock or usage-less run)"]
+
+
+def test_cache_tokens_are_comparable_and_legacy_rows_are_normalized():
+    from runtime.claude_runner import _usage_from_payload
+
+    claude = _usage_from_payload({"usage": {
+        "input_tokens": 10, "cache_read_input_tokens": 80,
+        "cache_creation_input_tokens": 10, "output_tokens": 5,
+    }, "total_cost_usd": 0.01}, "claude")
+    codex = Usage(input_tokens=100, cache_read_tokens=80, output_tokens=5,
+                  provider="codex", attempts=1, unpriced_calls=1)
+    records = [build_metric("developer", "APPROVED", usage, 0) for usage in (claude, codex)]
+    assert [record["total_tokens"] for record in records] == [105, 105]
+    assert [record["uncached_input_tokens"] for record in records] == [20, 20]
+    assert records[1]["cost_usd"] is None
+
+    legacy = {key: value for key, value in records[0].items() if key != "usage_version"}
+    legacy.update(input_tokens=10, total_tokens=15)
+    totals = summarize({"issue": [legacy, records[1]]})["totals"]
+    assert totals["total_tokens"] == 210
+    assert totals["cost_usd"] == 0.01
+    assert totals["unpriced_calls"] == 1

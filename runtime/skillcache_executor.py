@@ -95,9 +95,12 @@ def _run_bounded(args, *, cwd, env, timeout):
             return subprocess.CompletedProcess(args, proc.returncode, stdout.result(), stderr.result())
 
 
+DEFAULT_DOCKER_IMAGE = "python:3.11-slim"
+
+
 class Executor:
     def __init__(self, capsule: dict[str, Any], root: Path, *, sandbox: str = "docker",
-                 docker_image: str = "python:3.11-slim") -> None:
+                 docker_image: str = DEFAULT_DOCKER_IMAGE) -> None:
         self.capsule = validate_capsule(capsule, require_provenance=True)
         self.root = root.resolve()
         self.sandbox = sandbox
@@ -335,7 +338,7 @@ class Executor:
 
 
 def qualify(candidate: dict[str, Any], workspace: Path, *, sandbox: str = "docker",
-            docker_image: str = "python:3.11-slim",
+            docker_image: str = DEFAULT_DOCKER_IMAGE,
             examples: dict[str, Any] | None = None) -> tuple[bool, str]:
     """Gates 1–3: structure/dataflow, sandboxed program checks, sandboxed replay.
 

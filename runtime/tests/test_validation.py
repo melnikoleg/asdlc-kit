@@ -229,3 +229,26 @@ def test_asdlc_e2e_main_passes_exit_code(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("ASDLC_REPO_ROOT", str(tmp_path))
     assert main(["demo", "--", "true"]) == 0
     assert main(["demo", "--", "exit 7"]) == 7
+
+
+def test_fix_prompt_preserves_early_failure_and_links_captured_output(tmp_path):
+    from dataclasses import replace
+    import sys
+
+    from runtime.config import load_config
+    from runtime.nodes.developer import _fix_prompt
+    from runtime.nodes.validate import _save_logs
+
+    config = replace(load_config(), repo_root=tmp_path)
+    command = f"""{sys.executable} -c "print('ValueError: first failure'); print('x' * 12000); exit(7)" """
+    result = run_command(command, tmp_path)
+    assert result["exit_code"] == 7
+    assert len(result["output"]) <= 8000
+    results = {"check": result}
+    _save_logs(results, config, "issue", include_passes=False)
+    log = tmp_path / result["output_path"]
+    assert "first failure" in log.read_text()
+    prompt = _fix_prompt("issue", ["developer"], results, config)
+    assert "ValueError: first failure" in prompt
+    assert "(exit 7)" in prompt and result["output_path"] in prompt
+    assert len(prompt) < 1500

@@ -88,6 +88,14 @@ def _as_text(stream: Any) -> str:
     return str(stream)
 
 
+def _bounded_output(output: str, limit: int) -> str:
+    if len(output) <= limit:
+        return output
+    marker = "\n[... output omitted ...]\n"
+    half = (limit - len(marker)) // 2
+    return output[:half] + marker + output[-half:]
+
+
 def run_command(command: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
     """Run one shell command, capturing real output. Never raises on non-zero exit."""
     if is_destructive(command):
@@ -110,7 +118,7 @@ def run_command(command: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
         return {
             "command": command,
             "exit_code": proc.returncode,
-            "output": output[-8000:],  # cap stored output
+            "output": _bounded_output(output, 8000),
             "passed": proc.returncode == 0,
         }
     except subprocess.TimeoutExpired as exc:
@@ -121,7 +129,7 @@ def run_command(command: str, cwd: Path, timeout: int = 600) -> dict[str, Any]:
         return {
             "command": command,
             "exit_code": -1,
-            "output": f"TIMEOUT after {timeout}s\n{partial[-4000:]}".rstrip(),
+            "output": f"TIMEOUT after {timeout}s\n{_bounded_output(partial, 4000)}".rstrip(),
             "passed": False,
         }
     except OSError as exc:

@@ -27,12 +27,12 @@ PRIVATE_COMMAND = re.compile(
 )
 
 
-def sanitize(text: Any) -> str:
+def sanitize(text: Any, *, limit: int = MAX_TEXT) -> str:
     if not isinstance(text, str):
         text = json.dumps(text, ensure_ascii=False, default=str)
     for regex in SECRET_PATTERNS:
         text = regex.sub("[REDACTED]", text)
-    return text[:MAX_TEXT]
+    return text[:limit]
 
 
 def _append(events: list[dict[str, Any]], operation: dict[str, Any]) -> None:

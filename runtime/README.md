@@ -138,6 +138,8 @@ Or serve it live from the running server at `GET /dashboard` (and the raw
 aggregate at `GET /metrics`). The dashboard shows total token/cost/time KPIs, a
 per-agent token-spend breakdown, per-pipeline totals, and a recent-runs log.
 
+Use the [paired benchmark](../docs/benchmark.md) to compare SkillCache off, cold and warm runs.
+
 ## Optional grounded codebase capsules
 
 Use `--skill-cache` on initial runs to capture a qualified capsule from a

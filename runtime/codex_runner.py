@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from .agent_loader import AgentDef, build_system_prompt, load_agent
@@ -20,11 +21,13 @@ def _is_git_workspace(path: Path) -> bool:
     return any((p / ".git").exists() for p in (path, *path.parents))
 
 
+def codex_sandbox(agent: AgentDef) -> str:
+    # Bash may write temporary files or run tests.
+    return "workspace-write" if set(agent.tools) & {"Write", "Edit", "Bash"} else "read-only"
+
+
 def build_codex_command(agent: AgentDef, config: Config) -> list[str]:
-    # A read-only role cannot modify files; developers and other writers need
-    # workspace-write. Bash may write temporary files/tests, so it also opts in.
-    writable = bool(set(agent.tools) & {"Write", "Edit", "Bash"})
-    sandbox = "workspace-write" if writable else "read-only"
+    sandbox = codex_sandbox(agent)
     mode = "true" if config.code_mode else "false"
     args = [
         "codex", "exec", "--json", "--sandbox", sandbox, "--ephemeral",
@@ -43,9 +46,10 @@ def build_codex_command(agent: AgentDef, config: Config) -> list[str]:
 def parse_codex_events(output: str, model: str | None = None) -> tuple[str, Usage]:
     """Extract the final agent message and real usage from Codex JSONL."""
     message = ""
-    usage = Usage(model=model, provider="codex")
+    usage = Usage(model=model, provider="codex", attempts=1, unpriced_calls=1)
     errors: list[str] = []
     completed = False
+    missing_counts = False
     for line in output.splitlines():
         if not line.strip():
             continue
@@ -63,6 +67,8 @@ def parse_codex_events(output: str, model: str | None = None) -> tuple[str, Usag
         elif event_type == "turn.completed":
             completed = True
             counts = event.get("usage") or {}
+            if not isinstance(counts, dict) or not {"input_tokens", "output_tokens", "cached_input_tokens"} <= counts.keys():
+                missing_counts = True
             if isinstance(counts, dict):
                 usage.input_tokens += int(counts.get("input_tokens") or 0)
                 usage.output_tokens += int(counts.get("output_tokens") or 0)
@@ -77,6 +83,7 @@ def parse_codex_events(output: str, model: str | None = None) -> tuple[str, Usag
         raise RuntimeError("codex CLI returned no completed turn")
     if not message:
         raise RuntimeError("codex CLI returned no final agent message")
+    usage.unmeasured_calls = int(missing_counts)
     # Codex JSONL provides token counts but not a verified monetary price.
     return message, usage
 
@@ -84,9 +91,9 @@ def parse_codex_events(output: str, model: str | None = None) -> tuple[str, Usag
 async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[str, Usage]:
     instructions = build_system_prompt(agent, config)
     full_prompt = (
-        instructions + "\n\n## Current task\n" + prompt
-        + "\n\nFinish with a JSON object containing status, artifacts and issues. "
-          "Use APPROVED, NEEDS_FIX or FAILED as the status."
+        instructions + "\n\nFinish with a JSON object containing status, artifacts and issues. "
+        "Use APPROVED, NEEDS_FIX or FAILED as the status."
+        + "\n\n## Current task\n" + prompt
     )
     args = build_codex_command(agent, config)
     env = dict(os.environ)
@@ -103,6 +110,7 @@ async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[st
     except FileNotFoundError:
         raise RuntimeError("codex CLI not found on PATH - install/authenticate Codex") from None
 
+    started = time.monotonic()
     stdout, stderr = await process.communicate(full_prompt.encode("utf-8"))
     if config.skill_cache_full and process.returncode == 0:
         from .skillcache_capture import record_raw
@@ -111,7 +119,9 @@ async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[st
         hint = " (If Code Mode is unavailable, set ASDLC_CODE_MODE=0.)" if config.code_mode else ""
         details = stderr.decode("utf-8", "replace")[-1500:].rstrip()
         raise RuntimeError(f"codex CLI exited {process.returncode}: {details}{hint}")
-    return parse_codex_events(stdout.decode("utf-8", "replace"), agent.model)
+    message, usage = parse_codex_events(stdout.decode("utf-8", "replace"), agent.model)
+    usage.duration_ms = round((time.monotonic() - started) * 1000)
+    return message, usage
 
 
 async def run_agent(node: str, prompt: str, config: Config) -> AgentResult:

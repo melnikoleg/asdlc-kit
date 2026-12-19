@@ -84,7 +84,7 @@ def test_usage_from_payload():
         "num_turns": 3,
     }
     u = claude_runner._usage_from_payload(payload, "m")
-    assert u.input_tokens == 100 and u.output_tokens == 40
+    assert u.input_tokens == 112 and u.output_tokens == 40
     assert u.cache_read_tokens == 12 and u.model == "m"
     assert u.cost_usd == pytest.approx(0.0123)
     assert u.duration_ms == 4200 and u.num_turns == 3

@@ -1,0 +1,10 @@
+{
+  "cli-limit": "Add --limit N to the existing list subcommand. It prints at most N rows in input order. Omission preserves prior behavior; zero prints nothing; reject negative integers with a usage error. Preserve existing CLI behavior and add public regression tests.",
+  "invalid-input": "Reject negative amounts in the existing add CLI command with exit code 2 and a helpful stderr message. An invalid invocation must leave the ledger file byte-for-byte unchanged. Preserve existing CLI behavior and add public regression tests.",
+  "parser-fix": "Fix ledger CSV parsing so quoted descriptions with commas or escaped quotes round-trip through add and list. Keep the existing unquoted CSV format readable, preserve input order, and add public regression tests.",
+  "balance": "Fix the total command and its underlying calculation to sum only transactions in the selected category when --category is provided. Include signed historical amounts and keep the default sum across categories. Add public tests through the CLI.",
+  "idempotent-update": "Add a normalize subcommand to strip surrounding whitespace from description and category in an existing ledger while preserving amounts and row order. A second run must leave the normalized file byte-for-byte unchanged. Add public tests using a temporary ledger.",
+  "http-health": "Add an HTTP GET /health endpoint to the existing server returning HTTP 200 and JSON with status ok. Keep existing routes and make other unknown paths return 404. Add a public test that starts the actual HTTP server.",
+  "e2e-total": "Fix GET /total on the existing HTTP server so it reports the sum from the provided ledger, including signed historical transactions and also handling an empty ledger. Preserve the existing JSON shape. Add a public E2E test against a booted server.",
+  "fix-loop": "Fix the CLI-to-storage path for a ledger in a nested destination when its parent directory does not yet exist. Reading a missing ledger must remain side-effect-free, the first valid add must create parent directories, and an invalid add must not create anything. Include public CLI regression tests."
+}

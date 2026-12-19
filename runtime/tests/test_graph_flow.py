@@ -457,3 +457,85 @@ async def test_base_sha_recorded_from_git_head(temp_config):
     out = await drive(temp_config, runner=spy)
     assert out["final"]["base_sha"] == head
     assert f"git diff {head}" in prompts["reviewer"]
+
+
+def test_freehand_checkpoint_copies_wait_for_independent_approval(temp_config, monkeypatch, capsys, tmp_path):
+    import runpy
+    import shutil
+    from pathlib import Path
+    from runtime import cli
+
+    helper = runpy.run_path(str(Path(__file__).resolve().parents[2] / "docs/freehand/run.py"))
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: binary)
+    monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
+        config, runner=mock_runner(), checkpointer=checkpointer,
+    ))
+    assert cli.main([ISSUE, "Export orders", "--provider", "codex"]) == 0
+    assert "APPROVAL REQUIRED" in capsys.readouterr().out
+
+    original = temp_config.repo_root
+    database = temp_config.sqlite_path
+    copies = []
+    for name in ("A", "B"):
+        copy = tmp_path / name
+        shutil.copytree(original, copy, ignore=shutil.ignore_patterns(database.name + "*", "A", "B"))
+        copied_database = copy / database.relative_to(original)
+        helper["copy_checkpoint"](database, copied_database)
+        copies.append((copy, copied_database))
+
+    for index, (copy, copied_database) in enumerate(copies):
+        monkeypatch.setenv("ASDLC_REPO_ROOT", str(copy))
+        monkeypatch.setenv("ASDLC_SQLITE_PATH", str(copied_database))
+        assert cli.main([ISSUE, "--resume"]) == 0
+        assert "awaiting_approval" in capsys.readouterr().out
+        if index == 0:
+            assert cli.main([ISSUE, "--approve"]) == 0
+            assert helper["phase"](copy, ISSUE) == "done"
+    monkeypatch.setenv("ASDLC_REPO_ROOT", str(original))
+    monkeypatch.setenv("ASDLC_SQLITE_PATH", str(database))
+    assert cli.main([ISSUE, "--resume"]) == 0
+    assert "awaiting_approval" in capsys.readouterr().out
+
+
+async def test_http_validation_blocks_on_environment_without_retry(temp_config, monkeypatch):
+    from runtime.nodes import validate
+
+    monkeypatch.setattr(validate, "http_environment_error", lambda commands: "loopback denied")
+    outcome = await drive(temp_config, strategy={"Type": "http-api", "E2E": "true"})
+    final = outcome["final"]
+    assert final["phase"] == "escalated"
+    assert final["iteration"] == 0
+    assert final["validation"]["ENVIRONMENT_BLOCKED"]["output"] == "loopback denied"
+    assert "qa" not in final["verdicts"]
+    assert final["environment_error"] == "loopback denied"
+    assert "Test environment blocked" in (temp_config.docs_for(ISSUE) / "ESCALATION.md").read_text()
+
+
+async def test_http_validation_keeps_stage_evidence_and_rechecks_after_qa(temp_config, monkeypatch):
+    from runtime.nodes import validate
+
+    monkeypatch.setattr(validate, "http_environment_error", lambda commands: None)
+    calls = []
+
+    async def runner(node, prompt, config):
+        if node == "qa":
+            assert "validation: true (exit 0)" in prompt
+            assert "e2e: true (exit 0)" in prompt
+            calls.append("qa")
+        return AgentResult(status="APPROVED", artifacts=[])
+
+    original = validate.run_with_app
+
+    def e2e(*args, **kwargs):
+        calls.append("e2e")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(validate, "run_with_app", e2e)
+    outcome = await drive(temp_config, runner=runner, strategy={"Type": "http-api", "E2E": "true"})
+    final = outcome["final"]
+    assert final["phase"] == "done"
+    assert calls == ["e2e", "qa", "e2e"]
+    assert final["validation"]["true"]["stage"] == "validation"
+    assert final["validation"]["E2E: true"]["stage"] == "e2e"

@@ -30,6 +30,10 @@ maps to. Commands are graded by the deterministic acceptance gate, not by you.
 
 ## Rules
 - One check per AC; every AC must be covered.
+- For existing APIs, read the implementation and representative callers. Match the accepted argument types.
+- Exercise observable behavior through the public entry point. Check regression coverage by
+  executing tests against the original defect when a baseline is available. Avoid checks for
+  source text or exact command spelling. For status-only HTTP criteria, check the status.
 - When executable specifications are enabled, prefer independent black-box
   end-to-end checks rather than copying the developer-visible spec test bodies.
 - These commands are HELD OUT: never place them in PLAN.md, IMPLEMENTATION.md,

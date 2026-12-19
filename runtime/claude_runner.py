@@ -27,15 +27,20 @@ VALID_STATUSES = {"APPROVED", "NEEDS_FIX", "FAILED"}
 class Usage:
     """Real token/cost/timing usage captured from ``claude -p --output-format json``.
 
-    Feeds the metrics dashboard; all fields default to zero so a mock runner (or
-    a payload that omits usage) degrades gracefully to a no-cost record.
+    Input includes cache reads and writes for both providers.
     """
 
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
-    cost_usd: float = 0.0
+    cost_usd: float | None = None
+    attempts: int = 0
+    unpriced_calls: int = 0
+    unmeasured_calls: int = 0
+    compiler_calls: int = 0
+    compiler_outcome: str | None = None
+    capsule_offered: bool = False
     duration_ms: int = 0
     num_turns: int = 0
     model: str | None = None
@@ -48,7 +53,14 @@ class Usage:
             output_tokens=self.output_tokens + other.output_tokens,
             cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
             cache_creation_tokens=self.cache_creation_tokens + other.cache_creation_tokens,
-            cost_usd=self.cost_usd + other.cost_usd,
+            cost_usd=(None if self.cost_usd is None and other.cost_usd is None
+                      else (self.cost_usd or 0) + (other.cost_usd or 0)),
+            attempts=self.attempts + other.attempts,
+            unpriced_calls=self.unpriced_calls + other.unpriced_calls,
+            unmeasured_calls=self.unmeasured_calls + other.unmeasured_calls,
+            compiler_calls=self.compiler_calls + other.compiler_calls,
+            compiler_outcome=other.compiler_outcome or self.compiler_outcome,
+            capsule_offered=self.capsule_offered or other.capsule_offered,
             duration_ms=self.duration_ms + other.duration_ms,
             num_turns=self.num_turns + other.num_turns,
             model=self.model or other.model,
@@ -132,12 +144,17 @@ def _usage_from_payload(payload: dict[str, Any], model: str | None) -> Usage:
     def _int(key: str) -> int:
         return int(raw.get(key, 0) or 0)
 
+    cost = payload.get("total_cost_usd")
     return Usage(
-        input_tokens=_int("input_tokens"),
+        input_tokens=(_int("input_tokens") + _int("cache_read_input_tokens")
+                      + _int("cache_creation_input_tokens")),
         output_tokens=_int("output_tokens"),
         cache_read_tokens=_int("cache_read_input_tokens"),
         cache_creation_tokens=_int("cache_creation_input_tokens"),
-        cost_usd=float(payload.get("total_cost_usd", 0.0) or 0.0),
+        cost_usd=float(cost) if cost is not None else None,
+        attempts=1,
+        unpriced_calls=int(cost is None),
+        unmeasured_calls=int("input_tokens" not in raw or "output_tokens" not in raw),
         duration_ms=int(payload.get("duration_ms", 0) or 0),
         num_turns=int(payload.get("num_turns", 0) or 0),
         model=model,

@@ -98,7 +98,8 @@ def test_codex_events_and_usage():
     assert usage.provider == "codex"
     assert usage.input_tokens == 120 and usage.output_tokens == 30
     assert usage.cache_read_tokens == 80 and usage.num_turns == 1
-    assert usage.cost_usd == 0
+    assert usage.cost_usd is None
+    assert usage.unpriced_calls == 1
 
 
 def test_codex_error_fails_closed():
@@ -162,3 +163,28 @@ async def test_codex_subprocess_receives_role_instructions(real_config, monkeypa
     assert "--sandbox" in captured["args"]
     assert "features.code_mode=false" in captured["args"]
     assert "features.code_mode_only=false" in captured["args"]
+
+
+async def test_runtime_skips_compiler_without_docker_image(temp_config, monkeypatch):
+    from runtime import codex_runner, runner, skillcache_compiler
+
+    config = replace(temp_config, provider="codex", skill_cache_full=True, code_mode=True)
+    config.agents_dir.mkdir(parents=True, exist_ok=True)
+    (config.agents_dir / "developer-agent.md").write_text(
+        "---\nname: developer-agent\ntools: Read\n---\nImplement approved work.\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(runner, "_docker_image_ready", lambda: False)
+
+    async def codex(node, prompt, config):
+        assert "Code Mode requested: yes" in prompt
+        assert "SkillCache Docker image ready: no" in prompt
+        return AgentResult(status="APPROVED", usage=Usage(provider="codex"))
+
+    async def no_compile(**kwargs):
+        pytest.fail("compiler called without available Docker image")
+
+    monkeypatch.setattr(codex_runner, "run_agent", codex)
+    monkeypatch.setattr(skillcache_compiler, "compile_observation", no_compile)
+    result = await run_agent("developer", "task", config)
+    assert result.ok
+    assert result.usage.compiler_outcome == "no_docker"

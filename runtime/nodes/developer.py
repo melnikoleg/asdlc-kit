@@ -7,6 +7,7 @@ recorded by the review agents.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,23 @@ def _normal_prompt(issue: str) -> str:
     )
 
 
+def _failure_summary(result: dict[str, Any]) -> str:
+    from ..skillcache_trace import sanitize
+
+    lines = sanitize(str(result.get("output", "")), limit=8000).splitlines()
+    error = next((i for i, line in enumerate(lines) if re.search(
+        r"\b(?:error|failed|failure|assertion|timeout|exception|traceback|blocked)\b"
+        r"|^\s*E\s|\w+(?:Error|Exception):", line, re.I,
+    )), None)
+    if error is None:
+        excerpt = "\n".join(line for line in lines if line.strip())[:500]
+    else:
+        excerpt = "\n".join(line[:200] for line in lines[max(0, error - 1):error + 3])
+    log_path = result.get("output_path")
+    log = f"Captured output: {log_path}\n" if log_path else ""
+    return f"\n$ {result['command']} (exit {result.get('exit_code', 'unknown')})\n{log}{excerpt}\n"
+
+
 def _fix_prompt(
     issue: str,
     failing: list[str],
@@ -50,14 +68,13 @@ def _fix_prompt(
         f"docs/{issue}/{name}.md" for name in ("REVIEW", "QA") if (docs / f"{name}.md").is_file()
     )
     failed = "".join(
-        f"\n$ {r['command']}\n{str(r.get('output', ''))[-1500:]}\n"
+        _failure_summary(r)
         for r in validation.values()
         if not r.get("passed")
     )
     return (
         f"Issue: {issue}\n"
         f"FIX MODE. Failing agents: {', '.join(failing) or 'unknown'}.\n"
-        + (f"Failed validation/e2e commands:{failed}\n" if failed else "")
         + (f"Read {sources} and address ONLY the blocking issues listed there. " if sources else "")
         + f"Address ONLY these blocking issues. "
         f"Do not change unrelated files or approved specs/tests under docs/{issue}/specs/. "
@@ -65,6 +82,7 @@ def _fix_prompt(
         f"Re-run validation. "
         f"{_HELD_OUT_NOTE.format(issue=issue)} "
         f"Update docs/{issue}/IMPLEMENTATION.md. End with your JSON verdict."
+        + (f"\n\nFailed validation/e2e commands:{failed}" if failed else "")
     )
 
 

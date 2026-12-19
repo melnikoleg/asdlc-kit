@@ -1,0 +1,21 @@
+--- a/runtime/nodes/developer.py
++++ b/runtime/nodes/developer.py
+@@ -74,15 +74,10 @@
+         if not r.get("passed")
+     )
+     return (
+-        f"Issue: {issue}\n"
+-        f"FIX MODE. Failing agents: {', '.join(failing) or 'unknown'}.\n"
++        f"Fix verified blockers for {issue} only. Failing agents: {', '.join(failing) or 'unknown'}. "
+         + (f"Read {sources} for current blocking findings. " if sources else "")
+-        + f"Address only verified blockers from these reports or the failed checks below. "
+-        f"Do not change unrelated files or approved specs/tests under docs/{issue}/specs/. "
+-        f"Fix failing public specification checks by changing implementation, not the tests. "
+-        f"Re-run validation. "
+-        f"{_HELD_OUT_NOTE.format(issue=issue)} "
+-        f"Update docs/{issue}/IMPLEMENTATION.md. End with your JSON verdict."
++        + f"Preserve approved specs and tests. Re-run validation and append fresh evidence to "
++        f"docs/{issue}/IMPLEMENTATION.md. {_HELD_OUT_NOTE.format(issue=issue)} Return the JSON verdict."
+         + (f"\n\nFailed validation/e2e commands:{failed}" if failed else "")
+     )
+ 
