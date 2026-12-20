@@ -61,6 +61,21 @@ def _files(docs: Path) -> list[Path]:
     return [prd, spec, *test_files]
 
 
+def _compose_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (
+        rf'bash scripts/asdlc-test-app\.sh compose run --build --rm -v '
+        rf'"\$PWD/docs/{re.escape(docs.name)}/specs:/specs:ro" '
+        r'integration python -m pytest -c /app/src/pyproject\.toml '
+        r'/specs/test_storage_failure\.py -q'
+    )
+    if not re.fullmatch(pattern, command):
+        return False
+    script = docs.parent.parent / "scripts" / "asdlc-test-app.sh"
+    target = docs / "specs" / "test_storage_failure.py"
+    return (script.is_file() and not script.is_symlink()
+            and not script.parent.is_symlink() and target in files[2:])
+
+
 def load_specifications(docs: Path) -> list[Scenario]:
     """Fail closed on missing/mismatched ACs, placeholders and missing tests."""
     files = _files(docs)
@@ -91,11 +106,16 @@ def load_specifications(docs: Path) -> list[Scenario]:
             if len(fields[k]) != 1:
                 raise SpecificationError(f"{ac_id}: expected exactly one {k} line")
         for command in fields["Spec"]:
-            if prefix not in command or command in commands_seen:
+            compose_target = _compose_spec_target(command, docs, files)
+            if (prefix not in command and not compose_target) or command in commands_seen:
                 raise SpecificationError(f"{ac_id}: Spec command must uniquely target {prefix}")
             if any(op in command for op in (";", "&&", "||", "|", "`", "$(")):
                 raise SpecificationError(f"{ac_id}: Spec command must be a single test-runner invocation")
             commands_seen.add(command)
+            if compose_target:
+                continue
+            if command.startswith("bash scripts/asdlc-test-app.sh compose "):
+                raise SpecificationError(f"{ac_id}: invalid Compose specification invocation")
             # At least one source file must actually be named in the command.
             targets = [fragment.split("::", 1)[0] for fragment in command.split()
                        if fragment.startswith(prefix)]
