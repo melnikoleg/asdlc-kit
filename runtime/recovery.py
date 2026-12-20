@@ -128,3 +128,35 @@ async def retry_review(graph, snapshot, docs, max_iterations):
               "verdicts": {agent: "NEEDS_FIX" for agent in reviewers}}
     updated = await graph.aupdate_state(snapshot.config, update, as_node="approval")
     return await graph.ainvoke(None, updated)
+
+
+async def refresh_spec_preflight(graph, snapshot, docs):
+    from .specifications import preflight
+
+    state = snapshot.values
+    if (snapshot.next != ("approval",) or not any(task.interrupts for task in snapshot.tasks)
+            or not state.get("specs") or not state.get("spec_hash")
+            or state.get("approved") or state.get("base_sha") or state.get("iteration", 0)
+            or state.get("validation") or state.get("acceptance")):
+        raise ValueError("pipeline is not paused for specification approval")
+
+    thread = {"configurable": {"thread_id": snapshot.config["configurable"]["thread_id"]}}
+    async for past in graph.aget_state_history(thread):
+        if (past.values.get("approved") or past.values.get("base_sha")
+                or past.values.get("iteration", 0) or past.values.get("validation")
+                or past.values.get("acceptance")
+                or set(past.next) & {"developer", "validate", "reviewer", "qa", "devops",
+                                     "aggregate", "acceptance_gate", "readiness"}):
+            raise ValueError("pipeline has already reached implementation")
+
+    digest, error = preflight(docs)
+    if error:
+        raise ValueError(f"specification preflight failed: {error}")
+    if digest == state["spec_hash"]:
+        raise ValueError("specification contract has not changed")
+
+    updated = await graph.aupdate_state(
+        snapshot.config, {"spec_hash": None, "spec_error": None, "spec_retry_hash": digest},
+        as_node="specification",
+    )
+    return await graph.ainvoke(None, updated)

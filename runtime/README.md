@@ -148,6 +148,11 @@ gate before implementation.
 Author retry reruns the specification agent, then structural preflight and
 held-out authoring before pausing for approval. It rejects checkpoints that
 have reached approval or implementation. Resume normally after a crash.
+If public specifications change while a run is paused for approval, run
+`asdlc-runtime <issue> --refresh-spec-preflight`. This validates the edited
+contract, reruns independent acceptance authoring and pauses for fresh approval.
+It rejects unchanged contracts and runs that have reached implementation.
+
 For an approved run with a recognized validation infrastructure failure, fix the
 environment and run `asdlc-runtime <issue> --retry-validation`. This checks the
 frozen contract, reruns validation and requires fresh reviews before acceptance.
