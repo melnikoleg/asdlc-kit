@@ -28,6 +28,7 @@ from langgraph.types import Command
 from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config, parse_agent_provider_args, required_providers
 from .graph import build_graph
+from .recovery import retry_spec_author, retry_spec_preflight, retry_validation, retry_review
 from .state import new_state, validate_issue
 from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
 
@@ -59,7 +60,8 @@ async def _run(args: argparse.Namespace) -> int:
     try:
         config = load_config()
         issue = validate_issue(args.issue)
-        followup = args.approve or args.cancel or args.resume or args.status
+        followup = (args.approve or args.cancel or args.resume or args.status
+                    or args.retry_spec_preflight or args.retry_spec_author or args.retry_validation or args.retry_review)
         if followup and (args.provider or args.agent_provider):
             raise ValueError("provider cannot be changed on a follow-up; start a new issue")
         if followup and args.requirement:
@@ -95,7 +97,8 @@ async def _run_locked(args, config, issue, followup):
                 task.interrupts for task in snapshot.tasks
             )
             state = snapshot.values
-            config = saved_checkout(config, state, require=not args.status and bool(snapshot.next))
+            config = saved_checkout(config, state, require=not args.status and (
+                bool(snapshot.next) or args.retry_spec_preflight or args.retry_spec_author or args.retry_validation or args.retry_review))
             if args.status or (args.resume and (awaiting_approval or not snapshot.next)):
                 phase = "awaiting_approval" if awaiting_approval else state["phase"]
                 cleanup_checkout(config, state, pending=bool(snapshot.next))
@@ -113,7 +116,11 @@ async def _run_locked(args, config, issue, followup):
                 elif snapshot.next:
                     print(f"Next: asdlc-runtime {issue} --resume after the current run stops")
                 elif state.get("spec_error"):
-                    print(f"Specification: {state['spec_error']}. Start a new issue for approval.")
+                    print(f"Specification: {state['spec_error']}")
+                    if state.get("spec_status") == "NEEDS_FIX":
+                        print("Pre-approval author failures may use --retry-spec-author.")
+                    else:
+                        print("Preflight-only failures may use --retry-spec-preflight.")
                 elif phase == "escalated":
                     print(f"Details: {config.docs_for(issue) / 'ESCALATION.md'}")
                 return int(args.resume and not awaiting_approval and phase != "done")
@@ -151,7 +158,15 @@ async def _run_locked(args, config, issue, followup):
                 return 2
         graph = build_graph(config, checkpointer=cp)
 
-        if args.approve or args.cancel:
+        if args.retry_review:
+            result = await retry_review(graph, snapshot, config.docs_for(issue), config.max_iterations)
+        elif args.retry_validation:
+            result = await retry_validation(graph, snapshot, config.docs_for(issue))
+        elif args.retry_spec_author:
+            result = await retry_spec_author(graph, snapshot)
+        elif args.retry_spec_preflight:
+            result = await retry_spec_preflight(graph, snapshot, config.docs_for(issue))
+        elif args.approve or args.cancel:
             decision = "approve" if args.approve else "cancel"
             result = await graph.ainvoke(Command(resume=decision), thread)
         elif args.resume:
@@ -198,6 +213,14 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--approve", action="store_true", help="approve a paused pipeline")
     group.add_argument("--cancel", action="store_true", help="cancel a paused pipeline")
     group.add_argument("--resume", action="store_true", help="resume from the last checkpoint")
+    group.add_argument("--retry-spec-preflight", action="store_true",
+                       help="retry a pre-approval specification preflight failure")
+    group.add_argument("--retry-spec-author", action="store_true",
+                       help="rerun a specification author that returned NEEDS_FIX before approval")
+    group.add_argument("--retry-review", action="store_true",
+                       help="retry an exhausted post-approval review once")
+    group.add_argument("--retry-validation", action="store_true",
+                       help="retry a recognized post-approval validation infrastructure failure")
     group.add_argument("--status", action="store_true", help="show the saved stage and next action")
     args = parser.parse_args(argv)
     try:

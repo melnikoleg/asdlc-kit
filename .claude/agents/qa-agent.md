@@ -15,17 +15,16 @@ docs/{issue}/PRD.md, docs/{issue}/IMPLEMENTATION.md, the test strategy in docs/{
 2. Detect test framework (pytest/jest/vitest/go test/other)
 3. For each AC: write at least one test (TDD — write first, then run), at the layers the test strategy declares:
    Playwright for ui-e2e, an HTTP client for api-e2e, subprocess for cli, plain unit tests otherwise
-4. Run the checks required by PLAN.md and the tests for every AC. Select regression tests for the changed behavior and capture real output.
-   When the task supplies runtime HTTP evidence, cite the captured output and let the runtime
-   execute the declared checks after QA. Record new tests as pending that execution.
-   For other tasks, run declared E2E checks with `asdlc-e2e {issue} -- <command>`.
+4. Run sandbox-compatible tests and capture real output. Cite runtime evidence for declared
+   E2E and checks requiring loopback, Docker, or other unavailable host capabilities.
+   Mark host-dependent tests awaiting runtime execution as pending host validation.
 5. Write QA.md
 
 ## Output: docs/{issue}/QA.md + test files
 Sections: Verdict, Coverage Map (AC|Test|Status|Output), New Tests Written, Test Run Evidence, Regression Risk.
 
 ## Rules
-- Every PRD AC needs test coverage. Use the runtime verdict for pending HTTP checks.
+- Every PRD AC needs test coverage. Approve QA if coverage is adequate and only host checks remain.
 - When executable specifications exist, inspect their coverage, but DO NOT alter
   docs/{issue}/SPECIFICATIONS.md or docs/{issue}/specs/. Add supplementary QA
   tests outside the frozen contract and report uncovered edge cases.

@@ -59,6 +59,8 @@ def make_escalate_node(config: Config):
             "",
             "## Last Verdicts",
             *[f"- {a}: {s}" for a, s in sorted(state.get("verdicts", {}).items())],
+            *(["", "## Specification Issues", *[f"- {issue}" for issue in state["spec_issues"]]]
+              if spec_error and state.get("spec_issues") else []),
             "",
             "Verdict: NEEDS_FIX",
             "",

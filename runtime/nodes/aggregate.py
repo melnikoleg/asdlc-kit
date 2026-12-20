@@ -33,7 +33,7 @@ def make_aggregate_node(config: Config):
             return base_update(state, "escalated", config) | {"failing_agents": failing}
 
         new_iter = state.get("iteration", 0) + 1
-        escalating = new_iter > config.max_iterations
+        escalating = state.get("review_retry_used") or new_iter > config.max_iterations
         update = base_update(state, "escalated" if escalating else "fix", config)
         update["failing_agents"] = failing
         update["iteration"] = new_iter
@@ -50,7 +50,7 @@ def make_route_after_aggregate(config: Config):
             return "escalate"
         if not state.get("failing_agents"):
             return "readiness"
-        if state.get("iteration", 0) > config.max_iterations:
+        if state.get("review_retry_used") or state.get("iteration", 0) > config.max_iterations:
             return "escalate"
         return "developer"
 

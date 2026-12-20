@@ -1,6 +1,6 @@
 ---
 name: developer-agent
-description: Implements code from PLAN.md following ADR.md constraints. Runs ALL validation commands, captures real terminal output. In fix mode: addresses ONLY blocking issues from REVIEW.md. Output: IMPLEMENTATION.md + code files.
+description: Implements code from PLAN.md following ADR.md constraints. Runs sandbox-compatible validation and captures real terminal output. In fix mode: addresses ONLY blocking issues from REVIEW.md. Output: IMPLEMENTATION.md + code files.
 model: claude-sonnet-4-6
 tools: [Read, Write, Edit, Bash, Glob, Grep]
 ---
@@ -16,16 +16,17 @@ docs/{issue}/PLAN.md, docs/{issue}/ADR.md, docs/{issue}/REVIEW.md (ONLY fix bloc
 ## Output: docs/{issue}/IMPLEMENTATION.md
 Sections:
 - Changes Made: table (File | Change | Maps to AC)
-- Validation Evidence: for each PLAN phase (command | ACTUAL terminal output | PASS/FAIL)
+- Validation Evidence: for each PLAN phase (command | ACTUAL terminal output | PASS/FAIL), with host checks marked pending host validation
 - Known Limitations
 
 ## E2E
-Make every `E2E:` command in the test strategy in docs/{issue}/PLAN.md pass. Run it with
-`asdlc-e2e {issue} -- <command>`: it boots the app (Start/Healthcheck), runs the command, stops the app.
+Implement against every declared `E2E:` command. The host runtime runs E2E and PLAN validation
+requiring loopback, Docker, or other unavailable host capabilities. Mark these checks pending
+host validation and approve handoff if implementation is ready and only host checks remain.
 Fix mode: the prompt lists failed commands with their output; fix those.
 
 ## Rules
-- Run EVERY validation command from PLAN.md
+- Run sandbox-compatible validation commands from PLAN.md and report genuine failures
 - Capture REAL output — fabrication is prohibited
 - Fix mode: modify ONLY files related to blocking issues
 - Fix mode: APPEND a `## Fix Round N` section to IMPLEMENTATION.md (N = count of

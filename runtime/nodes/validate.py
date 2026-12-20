@@ -100,7 +100,7 @@ def public_checks(state: PipelineState, config: Config) -> dict:
     if all_passed(results) and strategy.get("E2E"):
         checks = run_with_app(strategy["E2E"], strategy, config.repo_root)
         results.update({f"E2E: {key}": {**result, "stage": "e2e"} for key, result in checks.items()})
-    _save_logs(results, config, issue, include_passes=http)
+    _save_logs(results, config, issue, include_passes=http or bool(strategy.get("E2E")))
     return results
 
 
@@ -132,7 +132,8 @@ def make_route_after_validate(config: Config):
         validation = state.get("validation", {})
         if all_passed(validation):
             return list(review_agents(state))
-        if NON_RETRYABLE_CHECKS.intersection(validation) or state.get("iteration", 0) > config.max_iterations:
+        if (NON_RETRYABLE_CHECKS.intersection(validation) or state.get("review_retry_used")
+                or state.get("iteration", 0) > config.max_iterations):
             return "escalate"
         return "developer"
 

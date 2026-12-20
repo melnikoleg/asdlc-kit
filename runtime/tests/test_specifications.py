@@ -1,6 +1,8 @@
 """Executable-specification contracts: coverage, immutability, real execution."""
 from __future__ import annotations
 
+import pytest
+
 from runtime.specifications import (
     SPEC_TAMPERED, SpecificationError, contract_sha256,
     load_specifications, preflight, run_specifications,
@@ -45,6 +47,18 @@ def test_missing_tests_are_rejected(tmp_path):
     docs, test = setup_contract(tmp_path)
     test.unlink()
     assert preflight(docs)[1]
+
+
+@pytest.mark.parametrize("selector", ["::test_name", "::TestCase::test_name[param]"])
+def test_pytest_node_selector_is_accepted(tmp_path, selector):
+    command = f"pytest docs/demo/specs/check.py{selector}"
+    docs, _ = setup_contract(tmp_path, command=command)
+    assert preflight(docs)[1] is None
+
+
+def test_pytest_node_selector_missing_file_is_rejected(tmp_path):
+    docs, _ = setup_contract(tmp_path, command="pytest docs/demo/specs/missing.py::test_name")
+    assert "does not reference an existing spec file" in preflight(docs)[1]
 
 
 def test_noop_shell_check_is_rejected(tmp_path):

@@ -41,7 +41,7 @@ _DENY_PATTERNS = (
 )
 
 _FIELD_RE = re.compile(
-    r"^\s*[-*]?\s*(Validation|Acceptance|Type|E2E|Start|StartTimeout|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
+    r"^\s*[-*]?\s*(Validation|Acceptance|Type|E2E|E2ETimeout|Start|StartTimeout|Healthcheck|Stop):[ \t]*(.*?)[ \t]*$",
     re.MULTILINE,
 )
 
@@ -50,13 +50,14 @@ def parse_fields(text: str) -> dict[str, list[str]]:
     """Extract ``Key: value`` lines (PLAN/ACCEPTANCE/TEST_STRATEGY) by key.
 
     Values may be wrapped in backticks; each key keeps document order,
-    de-duplicated. Empty values are dropped.
+    de-duplicated. Empty command values are dropped.
     """
     fields: dict[str, list[str]] = {}
     for match in _FIELD_RE.finditer(text):
         value = match.group(2).strip().strip("`").strip()
-        if value and value not in fields.setdefault(match.group(1), []):
-            fields[match.group(1)].append(value)
+        key = match.group(1)
+        if (value or key == "E2ETimeout") and value not in fields.setdefault(key, []):
+            fields[key].append(value)
     return fields
 
 
@@ -76,7 +77,10 @@ def load_strategy(docs: Path) -> dict[str, list[str]]:
     legacy = docs / "TEST_STRATEGY.md"
     # Existing checkpoints may still store the app commands in a separate file.
     if not fields.get("Type") and legacy.is_file():
-        return parse_fields(legacy.read_text(encoding="utf-8"))
+        legacy_fields = parse_fields(legacy.read_text(encoding="utf-8"))
+        if "E2ETimeout" in fields:
+            legacy_fields["E2ETimeout"] = fields["E2ETimeout"]
+        return legacy_fields
     return fields
 
 
@@ -240,11 +244,22 @@ def _test_env(start_app):
 
 
 @contextmanager
+def _app_lock(start_app):
+    path = os.environ.get("ASDLC_APP_LOCK") if start_app else None
+    if not path:
+        yield
+        return
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def running_app(
     strategy: dict[str, list[str]], cwd: Path, start_timeout: int = 90
 ) -> Iterator[dict[str, str]]:
     start = (strategy.get("Start") or [None])[0]
-    with _test_env(bool(start)) as env:
+    with _app_lock(bool(start)), _test_env(bool(start)) as env:
         if start:
             if strategy.get("StartTimeout"):
                 value = strategy["StartTimeout"][0]
@@ -313,6 +328,13 @@ def run_with_app(
     start_timeout: int = 90,
 ) -> dict[str, dict[str, Any]]:
     """Run ``commands`` while the declared app is up. Keyed by command string."""
+    if strategy.get("E2ETimeout"):
+        value = strategy["E2ETimeout"][0]
+        try:
+            if not value.isascii() or not value.isdecimal() or (timeout := int(value)) <= 0:
+                raise ValueError
+        except ValueError:
+            return misconfigured("E2ETimeout must be a positive integer in seconds")
     try:
         with running_app(strategy, cwd, start_timeout) as env:
             return {cmd: run_command(cmd, cwd, timeout, env=env) for cmd in commands}

@@ -19,7 +19,10 @@ Use `ASDLC_TEST_PORT` when binding a test app and in health checks and clients.
 Use `ASDLC_TEST_DATA_DIR` for files or `ASDLC_TEST_RUN_ID` to name writable
 services such as a database or Compose project. The runner passes these values
 to Start, Healthcheck, test and Stop commands, and shuts down the app after the
-checks. Use `StartTimeout:` in seconds if the test app needs more startup time. Existing fixed-port plans keep their behavior and must be run serially.
+checks. Use `StartTimeout:` in seconds if the test app needs more startup time.
+Use `E2ETimeout:` in PLAN.md to set the per-command timeout for app-backed and
+E2E checks. Set a positive integer in seconds. The default is 600 seconds.
+Existing fixed-port plans keep their behavior and must be run serially.
 
 On completion or the next status check after merge, the runtime can remove a
 clean, merged worktree it created. It checks Git ancestry against the default
@@ -125,7 +128,37 @@ asdlc-runtime demo-feature --status
 
 # Resume from the last checkpoint after a crash
 asdlc-runtime demo-feature --resume
+
+# Retry a specification-only preflight escalation after fixing runtime code
+asdlc-runtime demo-feature --retry-spec-preflight
+
+# Rerun a specification author that returned NEEDS_FIX before approval
+asdlc-runtime demo-feature --retry-spec-author
 ```
+
+Retry uses the saved checkout and providers. It reruns structural preflight,
+authors held-out acceptance, and pauses for human approval. Issues that reached
+approval or implementation cannot be retried this way. Existing specification
+files are never rewritten. New failed preflights record a contract fingerprint;
+older checkpoints without one can only verify file stability from retry onward.
+Those checkpoints were never approved. Current specifications become a fresh
+contract on retry and must pass held-out authoring and the normal new approval
+gate before implementation.
+
+Author retry reruns the specification agent, then structural preflight and
+held-out authoring before pausing for approval. It rejects checkpoints that
+have reached approval or implementation. Resume normally after a crash.
+For an approved run with a recognized validation infrastructure failure, fix the
+environment and run `asdlc-runtime <issue> --retry-validation`. This checks the
+frozen contract, reruns validation and requires fresh reviews before acceptance.
+
+For an exhausted review or QA failure, correct the underlying issue and run
+`asdlc-runtime <issue> --retry-review`. This grants one developer pass followed
+by validation, fresh reviews and held-out acceptance. The saved checkout and
+providers are retained. The approved contract must remain unchanged.
+
+HTTP equivalents are POST /pipelines/{issue}/retry-spec-author and
+POST /pipelines/{issue}/retry-spec-preflight.
 
 The thread id is the issue name, so approve/resume work across separate processes.
 

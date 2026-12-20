@@ -101,7 +101,11 @@ class PipelineState(TypedDict, total=False):
     agent_providers: dict[str, str]
     spec_hash: str | None
     spec_error: str | None
+    spec_status: str | None
+    spec_issues: list[Any]
+    spec_retry_hash: str | None
     environment_error: str | None
+    review_retry_used: bool
     # HEAD before the developer's first pass: the reviewer diffs against it.
     base_sha: str | None
     failing_agents: list[str]

@@ -97,8 +97,10 @@ def load_specifications(docs: Path) -> list[Scenario]:
                 raise SpecificationError(f"{ac_id}: Spec command must be a single test-runner invocation")
             commands_seen.add(command)
             # At least one source file must actually be named in the command.
-            if not any(str(p.as_posix()).endswith(command_fragment) for p in files[2:]
-                       for command_fragment in command.split() if command_fragment.startswith(prefix)):
+            targets = [fragment.split("::", 1)[0] for fragment in command.split()
+                       if fragment.startswith(prefix)]
+            if not targets or not all(any(p.as_posix().endswith(target) for p in files[2:])
+                                      for target in targets):
                 raise SpecificationError(f"{ac_id}: Spec command does not reference an existing spec file")
         result.append(Scenario(ac_id, fields["Given"][0], fields["When"][0],
                                fields["Then"][0], tuple(fields["Spec"])))
