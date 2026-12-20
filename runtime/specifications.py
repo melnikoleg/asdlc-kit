@@ -76,6 +76,13 @@ def _compose_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
             and not script.parent.is_symlink() and target in files[2:])
 
 
+def _playwright_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (rf"npx playwright test --config=docs/{re.escape(docs.name)}/specs/"
+               r"playwright\.config\.mjs(?: --project=[A-Za-z0-9][A-Za-z0-9_-]*)?")
+    return (re.fullmatch(pattern, command) is not None
+            and docs / "specs" / "playwright.config.mjs" in files[2:])
+
+
 def load_specifications(docs: Path) -> list[Scenario]:
     """Fail closed on missing/mismatched ACs, placeholders and missing tests."""
     files = _files(docs)
@@ -114,6 +121,10 @@ def load_specifications(docs: Path) -> list[Scenario]:
             commands_seen.add(command)
             if compose_target:
                 continue
+            if command.startswith("npx playwright test --config="):
+                if _playwright_spec_target(command, docs, files):
+                    continue
+                raise SpecificationError(f"{ac_id}: invalid Playwright specification invocation")
             if command.startswith("bash scripts/asdlc-test-app.sh compose "):
                 raise SpecificationError(f"{ac_id}: invalid Compose specification invocation")
             # At least one source file must actually be named in the command.
