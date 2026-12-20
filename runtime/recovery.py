@@ -106,6 +106,7 @@ async def retry_validation(graph, snapshot, docs):
 
 
 async def retry_review(graph, snapshot, docs, max_iterations):
+    from .nodes.validate import NON_RETRYABLE_CHECKS
     from .state import review_agents
     from .validation import all_passed
 
@@ -113,18 +114,39 @@ async def retry_review(graph, snapshot, docs, max_iterations):
     reviewers = review_agents(state)
     failing = state.get("failing_agents", [])
     verdicts = state.get("verdicts", {})
+    validation = state.get("validation", {})
+    review_failure = (all_passed(validation) and bool(failing)
+                      and set(failing).issubset(reviewers)
+                      and all(verdicts.get(agent) in ("NEEDS_FIX", "FAILED") for agent in failing))
+    developer_failure = False
+    if failing == ["developer"] and validation and not NON_RETRYABLE_CHECKS.intersection(validation):
+        failed = [r for r in validation.values() if not r.get("passed")]
+        developer_failure = bool(failed) and all(
+            r.get("exit_code") == 1 and r.get("command") and r.get("output")
+            and r.get("stage") in ("validation", "specification", "e2e")
+            and not _infrastructure_failure(r) for r in failed
+        )
     if (snapshot.next or state.get("phase") != "escalated" or not state.get("approved")
             or not state.get("base_sha") or not state.get("specs") or state.get("acceptance")
             or state.get("review_retry_used") or state.get("iteration", 0) <= max_iterations
-            or not all_passed(state.get("validation", {})) or not failing
-            or not set(failing).issubset(reviewers)
-            or not all(verdicts.get(agent) != "APPROVED" for agent in failing)):
+            or not (review_failure or developer_failure)):
         raise ValueError("pipeline is not eligible for review retry")
     if not state.get("spec_hash") or contract_sha256(docs) != state["spec_hash"]:
         raise ValueError("approved specification contract changed")
 
+    if developer_failure:
+        thread = {"configurable": {"thread_id": snapshot.config["configurable"]["thread_id"]}}
+        async for past in graph.aget_state_history(thread):
+            if (past.next == ("aggregate",)
+                    and all(past.values.get("verdicts", {}).get(agent) in ("APPROVED", "NEEDS_FIX", "FAILED")
+                            for agent in reviewers)):
+                break
+        else:
+            raise ValueError("checkpoint history does not show prior review and QA")
+
     # The exhausted iteration count permits one pass through the normal gates.
-    update = {"review_retry_used": True, "failing_agents": list(reviewers),
+    update = {"review_retry_used": True,
+              "failing_agents": (["developer"] if developer_failure else []) + list(reviewers),
               "verdicts": {agent: "NEEDS_FIX" for agent in reviewers}}
     updated = await graph.aupdate_state(snapshot.config, update, as_node="approval")
     return await graph.ainvoke(None, updated)

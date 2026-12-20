@@ -157,10 +157,13 @@ For an approved run with a recognized validation infrastructure failure, fix the
 environment and run `asdlc-runtime <issue> --retry-validation`. This checks the
 frozen contract, reruns validation and requires fresh reviews before acceptance.
 
-For an exhausted review or QA failure, correct the underlying issue and run
+For an exhausted review, QA or developer validation failure, correct the
+underlying issue and run
 `asdlc-runtime <issue> --retry-review`. This grants one developer pass followed
 by validation, fresh reviews and held-out acceptance. The saved checkout and
-providers are retained. The approved contract must remain unchanged.
+providers are retained. The approved contract must remain unchanged. Developer
+validation failures require a prior completed review and QA pass in the
+checkpoint history. Infrastructure and misconfiguration failures are ineligible.
 
 HTTP equivalents are POST /pipelines/{issue}/retry-spec-author and
 POST /pipelines/{issue}/retry-spec-preflight.
