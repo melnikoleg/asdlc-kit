@@ -205,11 +205,14 @@ def _kill_group(proc: subprocess.Popen) -> None:
             os.killpg(proc.pid, sig)
         except ProcessLookupError:
             return
+        except PermissionError as exc:
+            raise AppStartError(f"could not stop app process group {proc.pid}: {exc}") from exc
         try:
             proc.wait(timeout=wait)
             return
         except subprocess.TimeoutExpired:
             continue
+    raise AppStartError(f"app process {proc.pid} did not exit after SIGKILL")
 
 
 @contextmanager
@@ -335,12 +338,14 @@ def run_with_app(
                 raise ValueError
         except ValueError:
             return misconfigured("E2ETimeout must be a positive integer in seconds")
+    results = {}
     try:
         with running_app(strategy, cwd, start_timeout) as env:
-            return {cmd: run_command(cmd, cwd, timeout, env=env) for cmd in commands}
+            results = {cmd: run_command(cmd, cwd, timeout, env=env) for cmd in commands}
     except AppStartError as exc:
-        key = (strategy.get("Start") or ["app start"])[0]
-        return {key: {"command": key, "exit_code": -1, "output": str(exc), "passed": False}}
+        key = "app teardown" if results else (strategy.get("Start") or ["app start"])[0]
+        results[key] = {"command": key, "exit_code": -1, "output": str(exc), "passed": False}
+    return results
 
 
 def main(argv: list[str] | None = None) -> int:

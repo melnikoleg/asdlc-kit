@@ -287,3 +287,24 @@ def test_fix_prompt_preserves_early_failure_and_links_captured_output(tmp_path):
     assert "ValueError: first failure" in prompt
     assert "(exit 7)" in prompt and result["output_path"] in prompt
     assert len(prompt) < 1500
+
+
+def test_teardown_permission_error_preserves_command_results(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from runtime.validation import _kill_group
+
+    def deny_signal(*args):
+        raise PermissionError("restricted")
+
+    @contextmanager
+    def app(*args):
+        yield {}
+        _kill_group(SimpleNamespace(pid=123))
+
+    monkeypatch.setattr("runtime.validation.os.killpg", deny_signal)
+    monkeypatch.setattr("runtime.validation.running_app", app)
+    results = run_with_app(["true", "false"], {}, tmp_path)
+    assert results["true"]["passed"] and not results["false"]["passed"]
+    assert not results["app teardown"]["passed"]
+    assert "123" in results["app teardown"]["output"]
