@@ -72,6 +72,8 @@ async def test_retry_developer_without_prior_review_is_rejected(temp_config, mon
     })
 
     async def runner(node, prompt, config):
+        if node == "acceptance":
+            (docs / "ACCEPTANCE.md").write_text("Acceptance: true\n")
         return AgentResult(status="APPROVED")
 
     async with open_checkpointer(config) as cp:

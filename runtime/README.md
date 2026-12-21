@@ -148,6 +148,11 @@ gate before implementation.
 Author retry reruns the specification agent, then structural preflight and
 held-out authoring before pausing for approval. It rejects checkpoints that
 have reached approval or implementation. Resume normally after a crash.
+Approval also records the SHA-256 of `ACCEPTANCE.md`. The held-out gate
+checks the same bytes before running commands and escalates if they changed.
+Previously approved checkpoints without an acceptance hash fail closed at the
+held-out gate and need a new approved run.
+
 If public specifications change while a run is paused for approval, run
 `asdlc-runtime <issue> --refresh-spec-preflight`. This validates the edited
 contract, reruns independent acceptance authoring and pauses for fresh approval.

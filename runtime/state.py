@@ -100,6 +100,8 @@ class PipelineState(TypedDict, total=False):
     provider: str
     agent_providers: dict[str, str]
     spec_hash: str | None
+    acceptance_hash: str | None
+    approval_error: str | None
     spec_error: str | None
     spec_status: str | None
     spec_issues: list[Any]
@@ -187,6 +189,8 @@ _STATE_JSON_FIELDS = (
     "provider",
     "agent_providers",
     "spec_hash",
+    "acceptance_hash",
+    "approval_error",
     "spec_error",
     "environment_error",
     "failing_agents",

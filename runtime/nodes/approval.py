@@ -13,6 +13,7 @@ from ..config import Config
 from ..specifications import preflight
 from ..state import PipelineState
 from ._common import base_update
+from .acceptance import read_acceptance
 
 
 def make_approval_node(config: Config):
@@ -39,8 +40,18 @@ def make_approval_node(config: Config):
             if not error and current_hash != state.get("spec_hash"):
                 error = "specification contract changed since preflight"
             approved = not bool(error)
+        acceptance_hash = None
+        approval_error = None
+        if approved:
+            try:
+                _, acceptance_hash = read_acceptance(config.docs_for(issue))
+            except (OSError, ValueError) as exc:
+                approval_error = f"Cannot freeze held-out acceptance artifact: {exc}"
+                approved = False
         update = base_update(state, "implement" if approved else "escalated", config)
         update["approved"] = approved
+        update["acceptance_hash"] = acceptance_hash
+        update["approval_error"] = approval_error
         if error:
             update["spec_error"] = error
         return update

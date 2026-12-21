@@ -434,7 +434,8 @@ async def test_missing_acceptance_suite_escalates(temp_config):
     out = await drive(temp_config, acceptance_cmd=None)
     final = out["final"]
     assert final["phase"] == "escalated"
-    assert "MISCONFIGURED" in final["acceptance"]
+    assert "Cannot freeze held-out" in final["approval_error"]
+    assert not final["approved"]
 
 
 @pytest.mark.asyncio
