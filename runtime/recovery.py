@@ -38,7 +38,7 @@ async def retry_spec_author(graph, snapshot):
     return await graph.ainvoke(None, updated)
 
 
-async def retry_spec_preflight(graph, snapshot, docs):
+async def retry_spec_preflight(graph, snapshot, docs, *, revise=False):
     state = snapshot.values
     if (snapshot.next or state.get("phase") != "escalated" or not state.get("specs")
             or not state.get("spec_error") or state.get("spec_hash")
@@ -65,7 +65,15 @@ async def retry_spec_preflight(graph, snapshot, docs):
     if not preflight_failed or not author_completed:
         raise ValueError("checkpoint history does not show a failed specification preflight")
     digest = contract_sha256(docs)
-    if state.get("spec_retry_hash") and digest != state["spec_retry_hash"]:
+    if revise:
+        from .specifications import preflight
+
+        if not state.get("spec_retry_hash") or digest == state["spec_retry_hash"]:
+            raise ValueError("a changed, fingerprinted specification contract is required")
+        checked, error = preflight(docs)
+        if error or checked != digest:
+            raise ValueError(f"specification preflight failed: {error or 'contract changed'}")
+    elif state.get("spec_retry_hash") and digest != state["spec_retry_hash"]:
         raise ValueError("specification contract changed since failed preflight")
 
     # Route along the existing edge without rerunning the specification author.
@@ -156,6 +164,8 @@ async def refresh_spec_preflight(graph, snapshot, docs):
     from .specifications import preflight
 
     state = snapshot.values
+    if state.get("phase") == "escalated" and state.get("spec_error") and not state.get("spec_hash"):
+        return await retry_spec_preflight(graph, snapshot, docs, revise=True)
     if (snapshot.next != ("approval",) or not any(task.interrupts for task in snapshot.tasks)
             or not state.get("specs") or not state.get("spec_hash")
             or state.get("approved") or state.get("base_sha") or state.get("iteration", 0)

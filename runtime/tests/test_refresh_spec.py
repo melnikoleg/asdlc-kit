@@ -60,3 +60,39 @@ async def test_refresh_rejects_invalid_contract(temp_config):
         with pytest.raises(ValueError, match="preflight failed"):
             await refresh_spec_preflight(graph, paused, docs)
         assert (await graph.aget_state(THREAD)).config == paused.config
+
+
+@pytest.mark.asyncio
+async def test_refresh_revised_failed_preflight_requires_new_approval(temp_config):
+    from runtime.recovery import retry_spec_preflight
+
+    docs = write_contract(temp_config)
+    spec = docs / "SPECIFICATIONS.md"
+    spec.write_text(spec.read_text().replace("Then:", "Invalid:"))
+    calls = []
+
+    async def runner(node, prompt, config):
+        calls.append(node)
+        if node == "acceptance":
+            (docs / "ACCEPTANCE.md").write_text("Acceptance: true\n")
+        return AgentResult(status="APPROVED", artifacts=[])
+
+    async with open_checkpointer(temp_config) as cp:
+        graph = build_graph(temp_config, runner=runner, checkpointer=cp)
+        await graph.ainvoke(new_state("demo", "build", specs=True), THREAD)
+        failed = await graph.aget_state(THREAD)
+        assert failed.values["phase"] == "escalated"
+        with pytest.raises(ValueError, match="changed"):
+            await refresh_spec_preflight(graph, failed, docs)
+        spec.write_text(spec.read_text().replace("Invalid:", "When:"))
+        with pytest.raises(ValueError, match="preflight failed"):
+            await refresh_spec_preflight(graph, failed, docs)
+        spec.write_text(spec.read_text().replace("When: result", "Then: result"))
+        with pytest.raises(ValueError, match="changed"):
+            await retry_spec_preflight(graph, failed, docs)
+        result = await refresh_spec_preflight(graph, failed, docs)
+        paused = await graph.aget_state(THREAD)
+        assert "__interrupt__" in result and paused.next == ("approval",)
+        assert paused.values["spec_hash"] == contract_sha256(docs)
+        assert calls.count("acceptance") == 1 and "developer" not in calls
+        assert not paused.values.get("approved")
