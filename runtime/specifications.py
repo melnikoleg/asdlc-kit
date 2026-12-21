@@ -83,6 +83,25 @@ def _playwright_spec_target(command: str, docs: Path, files: list[Path]) -> bool
             and docs / "specs" / "playwright.config.mjs" in files[2:])
 
 
+def _npm_playwright_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (rf"npm exec -- playwright test --config=docs/{re.escape(docs.name)}/specs/"
+               r"playwright\.config\.mjs ([A-Za-z0-9_-]+\.spec\.mjs) "
+               r"--grep '[A-Za-z0-9][A-Za-z0-9 _-]{0,80}'")
+    match = re.fullmatch(pattern, command)
+    config = docs / "specs" / "playwright.config.mjs"
+    if not match or config not in files[2:]:
+        return False
+    text = config.read_text(encoding="utf-8")
+    directories = re.findall(r"""^\s*testDir\s*:\s*["']([^"']+)["']\s*,""", text, re.MULTILINE)
+    if len(directories) != 1 or len(re.findall(r"^\s*testDir\s*:", text, re.MULTILINE)) != 1:
+        return False
+    directory = directories[0]
+    if directory != "." and not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", directory):
+        return False
+    target = config.parent / directory / match.group(1)
+    return target in files[2:]
+
+
 def load_specifications(docs: Path) -> list[Scenario]:
     """Fail closed on missing/mismatched ACs, placeholders and missing tests."""
     files = _files(docs)
@@ -121,6 +140,10 @@ def load_specifications(docs: Path) -> list[Scenario]:
             commands_seen.add(command)
             if compose_target:
                 continue
+            if command.startswith("npm exec -- playwright test "):
+                if _npm_playwright_spec_target(command, docs, files):
+                    continue
+                raise SpecificationError(f"{ac_id}: invalid Playwright specification invocation")
             if command.startswith("npx playwright test --config="):
                 if _playwright_spec_target(command, docs, files):
                     continue
