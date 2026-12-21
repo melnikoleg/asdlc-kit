@@ -69,6 +69,10 @@ async def test_codex_runner_uses_code_mode_and_parses_verdict(real_config, monke
         return FakeProc()
 
     monkeypatch.setattr(codex_runner.asyncio, "create_subprocess_exec", fake_subprocess)
+    async def communicate(process, prompt, progress):
+        return await process.communicate(prompt)
+
+    monkeypatch.setattr(codex_runner, "_communicate", communicate)
     verdict = await run_agent("product", "make a plan", replace(real_config, code_mode=True))
     assert verdict.ok
     assert verdict.usage.input_tokens == 9
@@ -105,6 +109,10 @@ async def test_codex_runner_compatible_mode_without_code_mode(
         return FakeProc()
 
     monkeypatch.setattr(codex_runner.asyncio, "create_subprocess_exec", fake_subprocess)
+    async def communicate(process, prompt, progress):
+        return await process.communicate(prompt)
+
+    monkeypatch.setattr(codex_runner, "_communicate", communicate)
     assert (await run_agent("qa", "review", cfg)).ok
     assert "features.code_mode=false" in calls["args"]
     assert "features.code_mode_only=false" in calls["args"]
@@ -118,3 +126,35 @@ async def test_codex_runner_missing_binary_is_clear(real_config, monkeypatch):
     monkeypatch.setattr(codex_runner.asyncio, "create_subprocess_exec", fake_subprocess)
     with pytest.raises(RuntimeError, match="codex CLI not found"):
         await run_agent("product", "do it", real_config)
+
+
+@pytest.mark.asyncio
+async def test_progress_streams_without_recording_command_output(tmp_path):
+    import asyncio
+    import sys
+
+    progress = tmp_path / "progress.json"
+    event = json.dumps({"type": "item.started", "item": {
+        "type": "command_execution", "command": "secret",
+    }})
+    script = (
+        f"import sys, time; sys.stdin.read(); print({event!r}, flush=True); "
+        "sys.stderr.write('x' * 200000); sys.stderr.flush(); time.sleep(0.3); "
+        "print('{\"type\":\"turn.completed\"}', flush=True)"
+    )
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", script, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    task = asyncio.create_task(codex_runner._communicate(process, b"prompt", progress))
+    for _ in range(100):
+        if progress.exists():
+            break
+        await asyncio.sleep(0.01)
+    assert progress.exists()
+    assert "secret" not in progress.read_text()
+    assert json.loads(progress.read_text())["item_type"] == "command_execution"
+    stdout, stderr = await task
+    assert b"secret" in stdout
+    assert len(stderr) == 200000
+    assert json.loads(progress.read_text())["type"] == "turn.completed"
