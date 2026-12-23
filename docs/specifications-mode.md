@@ -3,11 +3,13 @@
 On by default. Turn it off for a small change with
 `asdlc-runtime orders "Fix a typo" --no-specs`, or `"specs": false` on
 `POST /pipelines`. Saved issues keep the mode they started with.
+With specs on, the reviewer checks test coverage and `qa-agent` does not run. With
+`--no-specs`, `qa-agent` writes the tests instead.
 
 ## Pipeline
 
-`product -> planner -> architect -> specification -> spec_preflight -> acceptance
--> approval -> developer -> validate (PLAN, specs, E2E) -> reviewer/qa
+`product -> planner -> specification -> spec_preflight -> acceptance
+-> approval -> developer -> validate (PLAN, specs, E2E) -> reviewer
 -> held-out acceptance -> readiness`
 
 `specification` writes public, executable contract tests **before** implementation.

@@ -8,7 +8,7 @@ tools: [Read, Write, Glob, Grep]
 # Specification Agent
 
 ## Inputs
-- `docs/{issue}/PRD.md`, `PLAN.md`, optional `ADR.md`
+- `docs/{issue}/PRD.md`, `PLAN.md`
 - Existing test framework and application interfaces for brownfield projects
 
 ## Required outputs

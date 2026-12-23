@@ -48,6 +48,7 @@ async def test_refresh_rechecks_and_pauses_for_new_approval(temp_config):
 @pytest.mark.asyncio
 async def test_refresh_rejects_invalid_contract(temp_config):
     docs = write_contract(temp_config)
+    (docs / "ACCEPTANCE.md").write_text("Acceptance: true\n")
 
     async def runner(node, prompt, config):
         return AgentResult(status="APPROVED")

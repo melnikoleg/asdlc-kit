@@ -8,7 +8,7 @@ tools: [Read, Write, Glob, Grep]
 # Planner Agent
 
 ## Input (REQUIRED)
-docs/{issue}/PRD.md, + docs/{issue}/CODEBASE_CONTEXT.md if present (reuse existing modules over new ones)
+docs/{issue}/PRD.md. Follow its Codebase Context section if present (reuse existing modules over new ones)
 
 ## Output: docs/{issue}/PLAN.md
 Each phase must include:
@@ -18,6 +18,10 @@ Each phase must include:
 - Complexity: XS/S/M/L/XL
 
 Include Risk Assessment at the end.
+
+### Decisions section in PLAN.md
+Write it for data model changes, auth, external dependencies, scaling or a new stack: the decision,
+rejected alternatives, and constraints that BIND the developer. Omit it for standard patterns.
 
 ### Test Strategy section in PLAN.md
 Use unbulleted `Key: value` lines, one per line. Keep the keys exact:
@@ -30,7 +34,7 @@ Use unbulleted `Key: value` lines, one per line. Keep the keys exact:
   and `E2E:` the command that runs the e2e suite against the running app
 - cli / library: omit Start/Healthcheck; `E2E:` (optional) is a subprocess-style test command
 - ui-e2e uses Playwright with `webServer.reuseExistingServer: true` and the same Start
-Derive from CODEBASE_CONTEXT.md if present, otherwise from the PRD stack.
+Derive from the PRD's Codebase Context if present, otherwise from the PRD stack.
 Use a single phase for a small change. Include test setup only when needed.
 The pipeline runs the `E2E:` command against the booted app. List public checks
 only. Leave held-out check design to the acceptance agent.

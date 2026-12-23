@@ -297,10 +297,10 @@ async def test_state_json_is_mirrored(temp_config):
 async def test_metrics_recorded_for_every_agent(temp_config):
     out = await drive(temp_config)
     final = out["final"]
-    # One metric per agent run. Greenfield skips codebase, devops is opt-in.
+    # One metric per agent run. devops is opt-in.
     agents = {m["agent"] for m in final["metrics"]}
     assert agents == {
-        "product-agent", "planner-agent", "architect-agent", "acceptance-agent",
+        "product-agent", "planner-agent", "acceptance-agent",
         "developer-agent", "reviewer-agent", "qa-agent",
     }
     # And the full list is mirrored to METRICS.json.
@@ -317,31 +317,6 @@ async def test_devops_runs_only_when_opted_in(temp_config):
     out = await drive(temp_config, devops=True)
     assert out["final"]["phase"] == "done"
     assert out["final"]["verdicts"]["devops"] == "APPROVED"
-
-
-@pytest.mark.asyncio
-async def test_greenfield_skips_codebase_agent(temp_config):
-    seen = []
-
-    async def spy(node, prompt, config):
-        seen.append(node)
-        return AgentResult(status="APPROVED")
-
-    await drive(temp_config, runner=spy)
-    assert "codebase" not in seen
-
-
-@pytest.mark.asyncio
-async def test_existing_repo_runs_codebase_agent_first(temp_config):
-    (temp_config.repo_root / "app.py").write_text("print('hi')\n")
-    seen = []
-
-    async def spy(node, prompt, config):
-        seen.append(node)
-        return AgentResult(status="APPROVED")
-
-    await drive(temp_config, runner=spy)
-    assert seen[0] == "codebase"
 
 
 @pytest.mark.asyncio
@@ -447,9 +422,8 @@ async def plan_only(config, runner, specs=False):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failing", ["codebase", "product", "planner", "architect", "acceptance"])
+@pytest.mark.parametrize("failing", ["product", "planner", "acceptance"])
 async def test_failed_planning_agent_stops_before_approval(temp_config, failing):
-    (temp_config.repo_root / "app.py").touch()
     write_plan(temp_config, "true")
     write_acceptance(temp_config, "true")
     seen = []
@@ -564,22 +538,16 @@ async def test_app_crash_before_specs_goes_to_developer(temp_config):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("adr_recorded", [False, True])
-async def test_reviewer_sees_diff_and_validation_not_implementation(temp_config, adr_recorded):
+async def test_reviewer_sees_diff_and_validation_not_implementation(temp_config):
     prompts = {}
 
     async def spy(node, prompt, config):
         prompts.setdefault(node, prompt)
-        artifacts = ["docs/demo/ADR.md"] if node == "architect" and adr_recorded else []
-        return AgentResult(status="APPROVED", artifacts=artifacts)
+        return AgentResult(status="APPROVED")
 
     await drive(temp_config, runner=spy)
     review = prompts["reviewer"]
-    if adr_recorded:
-        assert "Verify constraints in docs/demo/ADR.md." in review
-    else:
-        assert "The architect skipped the optional ADR" in review
-        assert "docs/demo/ADR.md" not in review
+    assert "Decisions in docs/demo/PLAN.md" in review
     assert "Do NOT read docs/demo/IMPLEMENTATION.md" in review
     assert review.count("IMPLEMENTATION.md") == 1  # only the prohibition mentions it
     assert "git diff" in review
@@ -687,3 +655,34 @@ async def test_http_validation_keeps_stage_evidence_and_rechecks_after_qa(temp_c
     assert calls == ["e2e", "qa", "e2e"]
     assert final["validation"]["true"]["stage"] == "validation"
     assert final["validation"]["E2E: true"]["stage"] == "e2e"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["product", "planner", "acceptance"])
+async def test_retry_reruns_only_from_failed_planning_agent(temp_config, failing):
+    from runtime.recovery import retry
+
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+    write_specs(temp_config, "pass\n")
+    broken, seen = True, []
+
+    async def runner(node, prompt, config):
+        seen.append(node)
+        return AgentResult(status="FAILED" if broken and node == failing else "APPROVED")
+
+    thread = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    async with open_checkpointer(temp_config) as cp:
+        graph = build_graph(temp_config, runner=runner, checkpointer=cp)
+        await graph.ainvoke(new_state(ISSUE, "build a thing", specs=True), thread)
+        broken = False
+        seen.clear()
+        docs = temp_config.docs_for(ISSUE)
+        paused = await retry(graph, await graph.aget_state(thread), docs, 3)
+        stages = ["product", "planner", "specification", "acceptance"]
+        assert "__interrupt__" in paused and seen == stages[stages.index(failing):]
+        assert paused["requirement"] == "build a thing" and not paused["planning_error"]
+        final = await graph.ainvoke(Command(resume="approve"), thread)
+        assert final["phase"] == "done" and "qa" not in final["verdicts"]
+        with pytest.raises(ValueError, match="nothing to retry"):
+            await retry(graph, await graph.aget_state(thread), docs, 3)

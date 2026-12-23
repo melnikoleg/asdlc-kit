@@ -39,7 +39,6 @@ def make_readiness_node(config: Config):
             "",
             "## Execution-Grounded Skill Cache",
             f"- Enabled: {state.get('skill_cache', False)}",
-            f"- Codebase capsule: {state.get('skill_cache_status') or 'not used'}",
             "- All approval, validation, and acceptance gates executed normally.",
             "",
             "## Agent Providers",

@@ -36,14 +36,12 @@ async def test_retry_review_runs_fresh_gates_once(temp_config, monkeypatch):
         failed = await graph.ainvoke(Command(resume="approve"), THREAD)
         assert failed["phase"] == "escalated"
         assert failed["verdicts"]["reviewer"] == "NEEDS_FIX"
-        assert failed["verdicts"]["qa"] == "APPROVED"
         calls.clear()
         repaired = True
         result = await retry_review(graph, await graph.aget_state(THREAD), docs, config.max_iterations)
         assert result["phase"] == "done"
         assert result["review_retry_used"] and result["base_sha"] == "base"
-        assert calls == ["developer", "reviewer", "qa"] or (
-            calls[0] == "developer" and sorted(calls[1:]) == ["qa", "reviewer"])
+        assert calls == ["developer", "reviewer"]
         assert result["acceptance"]["true"]["passed"]
         with pytest.raises(ValueError):
             await retry_review(graph, await graph.aget_state(THREAD), docs, config.max_iterations)

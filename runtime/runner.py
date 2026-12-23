@@ -20,7 +20,7 @@ from .claude_runner import Usage
 from .config import Config, validate_provider
 
 CACHEABLE_ROLES = frozenset({
-    "codebase", "product", "planner", "architect", "developer", "specification",
+    "product", "planner", "developer", "specification",
     "devops",
 })
 

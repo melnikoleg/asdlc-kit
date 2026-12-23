@@ -43,7 +43,6 @@ async def test_retry_exhausted_developer_validation_after_review(temp_config, mo
         await graph.ainvoke(new_state("demo", "build", specs=True), THREAD)
         failed = await graph.ainvoke(Command(resume="approve"), THREAD)
         assert failed["phase"] == "escalated" and failed["failing_agents"] == ["developer"]
-        assert failed["verdicts"]["qa"] == "APPROVED"
         saved = await graph.aget_state(THREAD)
         source = docs / "specs" / "test_behavior.py"
         original = source.read_bytes()
@@ -55,7 +54,7 @@ async def test_retry_exhausted_developer_validation_after_review(temp_config, mo
         calls.clear()
         result = await retry_review(graph, saved, docs, config.max_iterations)
         assert result["phase"] == "done" and result["review_retry_used"]
-        assert calls[0] == "developer" and sorted(calls[1:]) == ["qa", "reviewer"]
+        assert calls == ["developer", "reviewer"]
         assert result["acceptance"]["true"]["passed"]
 
 

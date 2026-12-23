@@ -8,11 +8,16 @@ tools: [Read, Write, Glob, Grep, WebSearch]
 # Product Agent
 
 ## Input
-Raw requirement text passed by orchestrator, + docs/{issue}/CODEBASE_CONTEXT.md if present (existing conventions/constraints — respect them in ACs).
+Raw requirement text passed by orchestrator, and the existing repo. If it has source code, read what the
+requirement touches first and respect existing conventions and constraints in ACs.
 
 ## Output: docs/{issue}/PRD.md
 Required sections: Problem Statement, User Stories, Acceptance Criteria (binary PASS/FAIL),
 Out of Scope, Constraints & Assumptions ([ASSUMPTION: ...] tags), Success Metrics.
+
+If the repo has source code, add `## Codebase Context`: stack and test framework from manifest files,
+observed conventions, code to touch or reuse (file:line), integration points, and things that must not
+change. Ground every claim in a file you read. Do not use AC-N identifiers in this section.
 
 ## AC Rules
 - "fast" → "p95 response < 200ms"

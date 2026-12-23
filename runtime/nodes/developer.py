@@ -35,8 +35,8 @@ _VALIDATION_HANDOFF = (
 def _normal_prompt(issue: str) -> str:
     return (
         f"Issue: {issue}\n"
-        f"Implement docs/{issue}/PLAN.md following docs/{issue}/ADR.md constraints "
-        f"and docs/{issue}/PRD.md acceptance criteria. "
+        f"Implement docs/{issue}/PLAN.md, including its binding Decisions (ADR.md in older plans), "
+        f"to docs/{issue}/PRD.md acceptance criteria. "
         f"If docs/{issue}/SPECIFICATIONS.md exists, read it and implement its "
         f"Given/When/Then scenarios; never modify SPECIFICATIONS.md, PRD.md, "
         f"or docs/{issue}/specs/ (approved immutable contract). Write code files and "

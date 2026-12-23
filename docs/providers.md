@@ -43,8 +43,8 @@ Provider selection is checkpointed at initial start and restored from the
 stored LangGraph state on approve/resume. To change provider routing, start
 another issue; don't switch providers halfway through an approved pipeline.
 
-Available agent roles: codebase, product, planner, architect, specification,
-acceptance, developer, reviewer, qa, devops. Only active roles require CLIs.
+Available agent roles: product, planner, specification, acceptance, developer,
+reviewer, qa (only with `--no-specs`), devops. Only active roles require CLIs.
 
 ## Environment configuration
 

@@ -16,10 +16,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
 Phase = Literal[
-    "codebase",
     "product",
     "plan",
-    "architect",
     "specification",
     "spec_preflight",
     "acceptance",
@@ -37,8 +35,11 @@ REVIEW_AGENTS = ("reviewer", "qa", "devops")
 
 
 def review_agents(state: "PipelineState") -> tuple[str, ...]:
-    """Review fan-out for this run: devops joins only when opted in."""
-    return REVIEW_AGENTS if state.get("devops") else REVIEW_AGENTS[:2]
+    """Review fan-out: specs already test every criterion, so qa joins only without them."""
+    skipped = {"qa"} if state.get("specs") else set()
+    if not state.get("devops"):
+        skipped.add("devops")
+    return tuple(agent for agent in REVIEW_AGENTS if agent not in skipped)
 
 # An issue name becomes both the durable thread id and a path segment
 # (``docs/{issue}/``). Restricting it to a kebab/snake slug keeps it from
@@ -96,7 +97,6 @@ class PipelineState(TypedDict, total=False):
     skill_cache: bool
     skill_cache_full: bool
     skill_cache_match: str
-    skill_cache_status: str | None
     provider: str
     agent_providers: dict[str, str]
     spec_hash: str | None
@@ -154,7 +154,7 @@ def new_state(
     return PipelineState(
         issue=issue,
         requirement=requirement,
-        phase="codebase",
+        phase="product",
         iteration=0,
         approved=False,
         devops=devops,
@@ -162,7 +162,6 @@ def new_state(
         skill_cache=skill_cache,
         skill_cache_full=skill_cache_full,
         skill_cache_match=skill_cache_match,
-        skill_cache_status=None,
         provider=provider,
         agent_providers=dict(agent_providers or {}),
         spec_hash=None,
@@ -188,7 +187,6 @@ _STATE_JSON_FIELDS = (
     "skill_cache",
     "skill_cache_full",
     "skill_cache_match",
-    "skill_cache_status",
     "provider",
     "agent_providers",
     "spec_hash",

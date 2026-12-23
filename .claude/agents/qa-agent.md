@@ -1,6 +1,6 @@
 ---
 name: qa-agent
-description: QA specialist: writes and runs tests for every PRD acceptance criterion, produces QA.md with real test output and AC coverage map. Run in parallel with reviewer-agent.
+description: QA specialist: writes and runs tests for every PRD acceptance criterion, produces QA.md with real test output and AC coverage map. Runs in parallel with reviewer-agent when executable specifications are off.
 model: claude-sonnet-4-6
 tools: [Read, Write, Edit, Bash, Glob, Grep]
 ---

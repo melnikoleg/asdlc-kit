@@ -3,23 +3,23 @@
 @@ -1,6 +1,6 @@
  ---
  name: developer-agent
--description: Implements code from PLAN.md following ADR.md constraints. Runs ALL validation commands, captures real terminal output. In fix mode: addresses ONLY blocking issues from REVIEW.md. Output: IMPLEMENTATION.md + code files.
-+description: Implements code from PLAN.md following ADR.md constraints. Runs ALL validation commands, captures real terminal output. In fix mode: addresses ONLY verified blockers from review, QA, validation and E2E checks. Output: IMPLEMENTATION.md + code files.
+-description: Implements code from PLAN.md following its Decisions. Runs sandbox-compatible validation and captures real terminal output. In fix mode: addresses ONLY blocking issues from REVIEW.md. Output: IMPLEMENTATION.md + code files.
++description: Implements code from PLAN.md following its Decisions. Runs sandbox-compatible validation and captures real terminal output. In fix mode: addresses ONLY verified blockers from review, QA, validation and E2E checks. Output: IMPLEMENTATION.md + code files.
  model: claude-sonnet-4-6
  tools: [Read, Write, Edit, Bash, Glob, Grep]
  ---
 @@ -11,7 +11,7 @@
- docs/{issue}/PLAN.md (spec), docs/{issue}/ADR.md (binding constraints), docs/{issue}/PRD.md (AC context), docs/{issue}/CODEBASE_CONTEXT.md if present (match existing conventions)
+ docs/{issue}/PLAN.md (spec; its Decisions are binding, ADR.md in older plans), docs/{issue}/PRD.md (ACs and Codebase Context; match existing conventions)
  
  ## Fix Mode Input
--docs/{issue}/PLAN.md, docs/{issue}/ADR.md, docs/{issue}/REVIEW.md (ONLY fix blocking items listed)
-+docs/{issue}/PLAN.md, docs/{issue}/ADR.md, current blocking findings in REVIEW.md or QA.md and failed commands supplied by the runtime
+-docs/{issue}/PLAN.md, docs/{issue}/REVIEW.md (ONLY fix blocking items listed)
++docs/{issue}/PLAN.md, current blocking findings in REVIEW.md or QA.md and failed commands supplied by the runtime
  
  ## Output: docs/{issue}/IMPLEMENTATION.md
  Sections:
 --- a/runtime/nodes/developer.py
 +++ b/runtime/nodes/developer.py
-@@ -65,7 +65,8 @@
+@@ -73,7 +73,8 @@
  ) -> str:
      docs = config.docs_for(issue)
      sources = " and ".join(
@@ -29,7 +29,7 @@
      )
      failed = "".join(
          _failure_summary(r)
-@@ -75,8 +76,8 @@
+@@ -83,8 +84,8 @@
      return (
          f"Issue: {issue}\n"
          f"FIX MODE. Failing agents: {', '.join(failing) or 'unknown'}.\n"
@@ -39,4 +39,4 @@
 +        + f"Address only verified blockers from these reports or the failed checks below. "
          f"Do not change unrelated files or approved specs/tests under docs/{issue}/specs/. "
          f"Fix failing public specification checks by changing implementation, not the tests. "
-         f"Re-run validation. "
+         f"{_VALIDATION_HANDOFF}"

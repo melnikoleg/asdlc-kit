@@ -2,6 +2,7 @@
 """Multi-provider routing, persistence, and Codex CLI JSONL integration."""
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 
@@ -138,15 +139,30 @@ async def test_codex_subprocess_receives_role_instructions(real_config, monkeypa
     captured = {}
     class FakeProcess:
         returncode = 0
-        async def communicate(self, input):
-            captured["prompt"] = input.decode("utf-8")
+        def __init__(self):
             result = [
                 {"type": "item.completed", "item": {
                     "type": "agent_message", "text": '{"status":"APPROVED","artifacts":[]}'
                 }},
                 {"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 2}},
             ]
-            return "\n".join(json.dumps(x) for x in result).encode("utf-8"), b""
+            self.stdout, self.stderr = asyncio.StreamReader(), asyncio.StreamReader()
+            self.stdout.feed_data("\n".join(json.dumps(x) for x in result).encode("utf-8"))
+            self.stdout.feed_eof()
+            self.stderr.feed_eof()
+            self.stdin = self
+
+        def write(self, data):
+            captured["prompt"] = data.decode("utf-8")
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+        async def wait(self):
+            return 0
 
     async def fake_exec(*args, **kwargs):
         captured["args"] = args

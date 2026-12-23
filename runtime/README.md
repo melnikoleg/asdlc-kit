@@ -52,14 +52,15 @@ per pipeline and optionally per role. Claude Code hooks do not run in Codex.
 ## Topology
 
 ```
-START → codebase → product → planner → architect → specification → spec_preflight
+START → product → planner → specification → spec_preflight
       → acceptance → approval ⏸(interrupt)
       → developer → validate ──fail──▶ developer (fix) | escalate
-                          └─pass─▶ [reviewer ‖ qa (‖ devops if --devops)] → aggregate
+                          └─pass─▶ [reviewer (‖ qa with --no-specs) (‖ devops with --devops)] → aggregate
 
 validate = PLAN.md `Validation:` commands, approved executable `Spec:` checks
 (unless --no-specs), then the plan's `E2E:` against the booted app.
-codebase is skipped (no LLM call) on a greenfield repo.
+product-agent also records the context of an existing repo; planner-agent records
+binding design decisions in PLAN.md.
 A planning agent that is not APPROVED, or an ACCEPTANCE.md without checks,
 escalates before approval.
 aggregate ──all APPROVED──▶ acceptance_gate ──pass──▶ readiness → END
@@ -91,7 +92,7 @@ pip install -e '.[dev]'       # tests
 | `ASDLC_SQLITE_PATH` | `.asdlc/checkpoints.sqlite` | SQLite checkpoint file. |
 | `ASDLC_MAX_ITERATIONS` | `3` | Fix-loop budget before escalation. |
 | `ASDLC_REPO_ROOT` | auto-detected | Repo containing `.claude/`. |
-| `ASDLC_MODEL_SMART` | — | Override the model for the **smart** tier (product, planner, architect, reviewer). |
+| `ASDLC_MODEL_SMART` | — | Override the model for the **smart** tier (product, planner, specification, reviewer). |
 | `ASDLC_MODEL_WORKER` | — | Override the model for the **worker** tier (developer, qa, devops, acceptance). |
 | `ASDLC_MODEL_<NODE>` | — | Override one agent (e.g. `ASDLC_MODEL_DEVELOPER`). Beats the tier override. |
 
@@ -131,49 +132,25 @@ asdlc-runtime demo-feature --status
 # Resume from the last checkpoint after a crash
 asdlc-runtime demo-feature --resume
 
-# Retry a specification-only preflight escalation after fixing runtime code
-asdlc-runtime demo-feature --retry-spec-preflight
-
-# Rerun a specification author that returned NEEDS_FIX before approval
-asdlc-runtime demo-feature --retry-spec-author
+# Continue after fixing what stopped the run
+asdlc-runtime demo-feature --retry
 ```
 
-Retry uses the saved checkout and providers. It reruns structural preflight,
-authors held-out acceptance, and pauses for human approval. Issues that reached
-approval or implementation cannot be retried this way. Existing specification
-files are never rewritten. New failed preflights record a contract fingerprint;
-older checkpoints without one can only verify file stability from retry onward.
-Those checkpoints were never approved. Current specifications become a fresh
-contract on retry and must pass held-out authoring and the normal new approval
-gate before implementation.
+`--retry` picks the starting stage from the saved state, with the saved checkout
+and providers. It never rewrites approved specifications.
 
-Author retry reruns the specification agent, then structural preflight and
-held-out authoring before pausing for approval. It rejects checkpoints that
-have reached approval or implementation. Resume normally after a crash.
-Approval also records the SHA-256 of `ACCEPTANCE.md`. The held-out gate
-checks the same bytes before running commands and escalates if they changed.
-Previously approved checkpoints without an acceptance hash fail closed at the
-held-out gate and need a new approved run.
+| What stopped the run | What `--retry` does |
+|---|---|
+| A planning agent did not approve, or `ACCEPTANCE.md` has no checks | Reruns that agent, then continues to approval |
+| The specification agent did not approve | Reruns it, then preflight and held-out authoring |
+| Specification preflight failed, or you edited specs before approval | Rechecks the contract, reruns held-out authoring and pauses for a new approval |
+| A recognized environment failure during validation | Reruns validation and requires fresh reviews |
+| The fix-loop budget ran out (specs mode, after at least one completed review) | Grants one more developer pass through every gate, once per issue |
 
-If public specifications change while a run is paused for approval, run
-`asdlc-runtime <issue> --refresh-spec-preflight`. This validates the edited
-contract, reruns independent acceptance authoring and pauses for fresh approval.
-It rejects unchanged contracts and runs that have reached implementation.
-
-For an approved run with a recognized validation infrastructure failure, fix the
-environment and run `asdlc-runtime <issue> --retry-validation`. This checks the
-frozen contract, reruns validation and requires fresh reviews before acceptance.
-
-For an exhausted review, QA or developer validation failure, correct the
-underlying issue and run
-`asdlc-runtime <issue> --retry-review`. This grants one developer pass followed
-by validation, fresh reviews and held-out acceptance. The saved checkout and
-providers are retained. The approved contract must remain unchanged. Developer
-validation failures require a prior completed review and QA pass in the
-checkpoint history. Infrastructure and misconfiguration failures are ineligible.
-
-HTTP equivalents are POST /pipelines/{issue}/retry-spec-author and
-POST /pipelines/{issue}/retry-spec-preflight.
+A failed held-out gate, a changed approved contract and a cancelled run cannot be
+retried: start a new issue. Approval records the SHA-256 of `ACCEPTANCE.md`, and the
+held-out gate escalates if the file changed. Approved checkpoints from before this
+check need a new run.
 
 The thread id is the issue name, so approve/resume work across separate processes.
 
@@ -183,6 +160,7 @@ The thread id is the issue name, so approve/resume work across separate processe
 uvicorn runtime.server:app
 # POST /pipelines                {"issue","requirement"}     → start (pauses at gate)
 # POST /pipelines/{issue}/approve {"decision":"approve"}     → resume
+# POST /pipelines/{issue}/retry                             → continue a stopped run
 # GET  /pipelines/{issue}                                     → state snapshot
 # GET  /metrics                                               → usage metrics (JSON)
 # GET  /dashboard                                             → usage dashboard (HTML)
@@ -208,16 +186,6 @@ aggregate at `GET /metrics`). The dashboard shows total token/cost/time KPIs, a
 per-agent token-spend breakdown, per-pipeline totals, and a recent-runs log.
 
 Use the [paired benchmark](../docs/benchmark.md) to compare SkillCache off, cold and warm runs.
-
-## Optional grounded codebase capsules
-
-Use `--skill-cache` on initial runs to capture a qualified capsule from a
-successful `codebase-agent` invocation. If a later issue has the **exact same
-requirement** and an identical source/workspace snapshot (including agent
-instructions), the capsule replays the observed `CODEBASE_CONTEXT.md` and
-avoids that agent call. Failure, drift, and cache corruption all fall back to
-the normal generative node. The pipeline still runs the same approval and
-acceptance gates. See [skill cache](../docs/skill-cache.md).
 
 ## Tests
 

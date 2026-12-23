@@ -1,6 +1,44 @@
-"""Explicit recovery of checkpoints stopped at specification preflight."""
+"""Explicit recovery of stopped pipelines; ``retry`` picks the path from saved state."""
 
 from .specifications import SPEC_INVALID, contract_sha256
+
+
+async def retry(graph, snapshot, docs, max_iterations):
+    """Continue a stopped run from the stage that failed. Each path checks its own guards."""
+    state = snapshot.values
+    if snapshot.next:
+        return await refresh_spec_preflight(graph, snapshot, docs)
+    if state.get("planning_error"):
+        return await retry_planning(graph, snapshot)
+    if state.get("spec_error"):
+        if state.get("spec_status") in ("NEEDS_FIX", "FAILED"):
+            return await retry_spec_author(graph, snapshot)
+        frozen = state.get("spec_retry_hash")
+        revised = bool(frozen) and contract_sha256(docs) != frozen
+        return await retry_spec_preflight(graph, snapshot, docs, revise=revised)
+    if state.get("phase") != "escalated" or not state.get("approved") or state.get("acceptance"):
+        raise ValueError("nothing to retry; start a new issue")
+    failed = [r for r in state.get("validation", {}).values() if not r.get("passed")]
+    if failed and all(_infrastructure_failure(r) for r in failed):
+        return await retry_validation(graph, snapshot, docs)
+    return await retry_review(graph, snapshot, docs, max_iterations)
+
+
+async def retry_planning(graph, snapshot):
+    """Rerun the planning agent that stopped the run, then continue to approval."""
+    state = snapshot.values
+    if snapshot.next or state.get("phase") != "escalated" or state.get("approved"):
+        raise ValueError("pipeline is not eligible for planning retry")
+    verdicts = state.get("verdicts", {})
+    # Resume after the stage before the failed one, so its normal edge leads there.
+    if verdicts.get("product") != "APPROVED":
+        previous = "__start__"
+    elif verdicts.get("planner") != "APPROVED":
+        previous = "product"
+    else:
+        previous = "spec_preflight"  # the acceptance author records no verdict
+    updated = await graph.aupdate_state(snapshot.config, {"planning_error": None}, as_node=previous)
+    return await graph.ainvoke(None, updated)
 
 
 async def retry_spec_author(graph, snapshot):
@@ -24,16 +62,16 @@ async def retry_spec_author(graph, snapshot):
             values = past.values
             author_failed = (
                 past.metadata.get("source") == "loop" and values.get("phase") == "specification"
-                and values.get("spec_error") == "specification-agent returned NEEDS_FIX"
-                and values.get("spec_status", "NEEDS_FIX") == "NEEDS_FIX"
+                and values.get("spec_error") in ("specification-agent returned NEEDS_FIX",
+                                                 "specification-agent returned FAILED")
             )
     if not author_failed:
-        raise ValueError("checkpoint history does not show a specification author NEEDS_FIX")
+        raise ValueError("checkpoint history does not show a failed specification author")
 
-    # Route through the existing architect edge so a crash resumes at the author.
+    # Route through the existing planner edge so a crash resumes at the author.
     updated = await graph.aupdate_state(
         snapshot.config, {"spec_error": None, "spec_hash": None, "spec_retry_hash": None},
-        as_node="architect",
+        as_node="planner",
     )
     return await graph.ainvoke(None, updated)
 

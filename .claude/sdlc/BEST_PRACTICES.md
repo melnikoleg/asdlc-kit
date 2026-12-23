@@ -1,9 +1,9 @@
 # Agentic SDLC Best Practices
 
 ## Three Pillars That Prevent Collapse
-1. Spec-First: no implementation without approved PRD + PLAN + ADR
+1. Spec-First: no implementation without approved PRD + PLAN + executable specs
 2. Evidence Required: IMPLEMENTATION.md must contain REAL command output
-3. Adversarial Review: reviewer and qa-agent run independently with separate contexts
+3. Adversarial Review: reviewer and held-out acceptance are independent of the developer
 
 ## Anti-Patterns This Kit Prevents
 - Vague untestable ACs (product-agent rules enforce binary criteria)
@@ -13,8 +13,8 @@
 - Destructive shell commands (block-destructive hook)
 
 ## Model Strategy
-- Opus 4.8: architect, reviewer (high-stakes decisions)
-- Sonnet 4.6: product, planner, developer, qa, devops (high-volume execution)
+- Opus 4.8: product, planner, specification, reviewer (high-stakes decisions)
+- Sonnet 4.6: acceptance, developer, qa, devops (high-volume execution)
 
 ## Extending
 Add agent: create .claude/agents/{name}-agent.md, wire it into the relevant skill,

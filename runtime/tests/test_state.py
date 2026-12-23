@@ -40,7 +40,7 @@ def test_new_state_validates_issue_and_requirement():
         new_state("good-issue", "   ")  # blank requirement
     state = new_state("good-issue", "build a thing")
     assert state["issue"] == "good-issue"
-    assert state["phase"] == "codebase"
+    assert state["phase"] == "product"
     assert state["devops"] is False
 
 
@@ -49,10 +49,11 @@ def test_mirror_to_disk_writes_native_schema(tmp_path):
     target = mirror_to_disk(state, tmp_path)
     data = json.loads(target.read_text())
     assert data["issue"] == "demo"
-    assert data["phase"] == "codebase"
+    assert data["phase"] == "product"
     assert "updated_at" in data
 
 
 def test_review_agents_devops_is_opt_in():
     assert review_agents(new_state("d", "x")) == ("reviewer", "qa")
+    assert review_agents(new_state("d", "x", specs=True)) == ("reviewer",)
     assert review_agents(new_state("d", "x", devops=True)) == REVIEW_AGENTS

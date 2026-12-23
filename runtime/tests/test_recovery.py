@@ -161,6 +161,8 @@ def test_cli_retry_restores_saved_provider_and_waits_for_approval(temp_config, m
 
     async def runner(node, prompt, config):
         calls.append((node, config.provider, config.agent_providers))
+        if node == "acceptance":
+            (docs / "ACCEPTANCE.md").write_text("Acceptance: true\n")
         return AgentResult(status="APPROVED", artifacts=[])
 
     async def start():
@@ -177,8 +179,8 @@ def test_cli_retry_restores_saved_provider_and_waits_for_approval(temp_config, m
     monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
         config, runner=runner, checkpointer=checkpointer,
     ))
-    assert cli.main(["demo", "--retry-spec-preflight", "--provider", "codex"]) == 2
-    assert cli.main(["demo", "--retry-spec-preflight"]) == 0
+    assert cli.main(["demo", "--retry", "--provider", "codex"]) == 2
+    assert cli.main(["demo", "--retry"]) == 0
     assert "APPROVAL REQUIRED" in capsys.readouterr().out
     assert calls[-1] == ("acceptance", "claude", {"reviewer": "codex"})
     assert all(node != "developer" for node, _, _ in calls)
@@ -260,7 +262,7 @@ async def test_server_rejects_terminal_retry(temp_config, monkeypatch):
     monkeypatch.setattr(server, "_graph_for_saved", saved_graph)
     monkeypatch.setattr(server, "saved_checkout", lambda config, state: config)
     with pytest.raises(HTTPException) as exc:
-        await server.retry_preflight("demo")
+        await server.retry("demo")
     assert exc.value.status_code == 409
 
 
@@ -268,7 +270,7 @@ async def test_server_rejects_terminal_retry(temp_config, monkeypatch):
 async def test_author_retry_obeys_new_verdict_and_preflight(temp_config):
     docs = write_contract(temp_config)
     calls = []
-    statuses = iter(["NEEDS_FIX", "NEEDS_FIX", "APPROVED"])
+    statuses = iter(["NEEDS_FIX", "FAILED", "APPROVED"])
 
     async def runner(node, prompt, config):
         calls.append((node, config.provider, config.agent_providers))
@@ -291,14 +293,14 @@ async def test_author_retry_obeys_new_verdict_and_preflight(temp_config):
         assert "missing assertion" in (docs / "ESCALATION.md").read_text()
         await retry_spec_author(graph, snapshot)
         snapshot = await graph.aget_state(THREAD)
-        assert snapshot.values["spec_status"] == "NEEDS_FIX"
+        assert snapshot.values["spec_status"] == "FAILED"
         assert [node for node, _, _ in calls].count("specification") == 2
         await retry_spec_author(graph, snapshot)
         snapshot = await graph.aget_state(THREAD)
         assert snapshot.values["spec_status"] == "APPROVED"
         assert snapshot.values["spec_error"] and not snapshot.next
         assert "acceptance" not in [node for node, _, _ in calls]
-        with pytest.raises(ValueError, match="NEEDS_FIX"):
+        with pytest.raises(ValueError, match="failed specification author"):
             await retry_spec_author(graph, snapshot)
 
 
@@ -398,19 +400,10 @@ async def test_author_retry_rejects_terminal_lineage(temp_config, outcome):
 
 
 @pytest.mark.asyncio
-async def test_author_retry_rejects_failed_and_preflight_errors(temp_config, monkeypatch):
+async def test_author_retry_rejects_preflight_errors(temp_config, monkeypatch):
     from runtime.nodes import specification
 
-    docs = write_contract(temp_config)
-
-    async def failed(node, prompt, config):
-        return AgentResult(status="FAILED" if node == "specification" else "APPROVED")
-
-    async with open_checkpointer(temp_config) as cp:
-        graph = build_graph(temp_config, runner=failed, checkpointer=cp)
-        await graph.ainvoke(new_state("demo", "build", specs=True), THREAD)
-        with pytest.raises(ValueError, match="NEEDS_FIX"):
-            await retry_spec_author(graph, await graph.aget_state(THREAD))
+    write_contract(temp_config)
 
     async def approved(node, prompt, config):
         return AgentResult(status="APPROVED")
@@ -420,7 +413,7 @@ async def test_author_retry_rejects_failed_and_preflight_errors(temp_config, mon
         graph = build_graph(temp_config, runner=approved, checkpointer=cp)
         monkeypatch.setattr(specification, "preflight", lambda docs: (None, "invalid contract"))
         await graph.ainvoke(new_state("demo", "build", specs=True), thread)
-        with pytest.raises(ValueError, match="NEEDS_FIX"):
+        with pytest.raises(ValueError, match="failed specification author"):
             await retry_spec_author(graph, await graph.aget_state(thread))
 
 
@@ -461,8 +454,8 @@ def test_cli_author_retry_preserves_provider(temp_config, monkeypatch, capsys):
     monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
         config, runner=runner, checkpointer=checkpointer,
     ))
-    assert cli.main(["demo", "--retry-spec-author", "--provider", "codex"]) == 2
-    assert cli.main(["demo", "--retry-spec-author"]) == 0
+    assert cli.main(["demo", "--retry", "--provider", "codex"]) == 2
+    assert cli.main(["demo", "--retry"]) == 0
     assert checkouts == [(str(temp_config.repo_root), True)]
     assert "APPROVAL REQUIRED" in capsys.readouterr().out
     assert calls[-2:] == [
@@ -505,7 +498,7 @@ async def test_http_author_retry_preserves_provider(temp_config, monkeypatch):
         monkeypatch.setattr(server, "build_graph", lambda config, checkpointer: build_graph(
             config, runner=runner, checkpointer=checkpointer,
         ))
-        result = await server.retry_author("demo")
+        result = await server.retry("demo")
         assert result["status"] == "awaiting_approval"
         assert checkouts == [(str(temp_config.repo_root), True), (str(temp_config.repo_root), True)]
         assert calls[-2:] == [
@@ -513,5 +506,5 @@ async def test_http_author_retry_preserves_provider(temp_config, monkeypatch):
             ("acceptance", "claude", {"specification": "codex"}),
         ]
         with pytest.raises(HTTPException) as exc:
-            await server.retry_author("demo")
+            await server.retry("demo")
         assert exc.value.status_code == 409

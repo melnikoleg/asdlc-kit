@@ -27,10 +27,9 @@ and approve each run separately through the normal human approval gate.
 - **cold**. Run with `--skill-cache` and an empty cache. Include compilation and
   qualification time in the active runtime.
 - **warm**. Run with `--skill-cache` and only the paired cold run's qualified
-  compiled capsules under `.asdlc/skill-cache/compiled/` and guarded report
-  entries directly under `.asdlc/skill-cache/`. Keep the same source baseline.
+  compiled capsules under `.asdlc/skill-cache/compiled/`. Keep the same source baseline.
   Exact guards may reject planner inputs that vary between runs. Keep those
-  trials and record cache offers and actual report replays separately.
+  trials and record cache offers.
 
 Preserve each issue report directory. Record elapsed wall time across the start
 and continuation commands, summed without time waiting for human approval.
@@ -50,9 +49,8 @@ python -m runtime.benchmark pilot.json
 A completed pipeline has passed its held-out gate. Missing or unfinished
 reports remain in the denominator. The report suppresses token-per-pass ratios
 when an arm has incomplete usage coverage. USD covers only reported charges.
-A capsule offered to an agent does not prove execution. The codebase report
-replay counter comes from runtime state. Record these hit counts when comparing
-the warm arm.
+A capsule offered to an agent does not prove execution. Record the offer counts when
+comparing the warm arm.
 
 For the context comparison, repeat equivalent tasks with SkillCache off on
 both revisions. Keep the same role/model setup and compare developer/fix

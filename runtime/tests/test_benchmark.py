@@ -16,8 +16,7 @@ def test_paired_benchmark_accounts_for_compilation_and_incomplete_runs(tmp_path)
             entries.append({"task": task, "repeat": 1, "arm": arm, "setup": "fixed",
                             "docs": docs.name, "elapsed_ms": 100})
             state = {"phase": "done" if task != 0 or arm != "warm" else "implement",
-                     "skill_cache_full": arm != "off",
-                     "skill_cache_status": "hit" if arm == "warm" else "cold"}
+                     "skill_cache_full": arm != "off"}
             (docs / "STATE.json").write_text(json.dumps(state), encoding="utf-8")
             usage = Usage(input_tokens=60 if arm == "cold" else 40, cache_read_tokens=20,
                           provider="codex", attempts=1, unpriced_calls=1,
@@ -32,7 +31,6 @@ def test_paired_benchmark_accounts_for_compilation_and_incomplete_runs(tmp_path)
     assert measured["warm"]["incomplete"] == 1
     assert measured["warm"]["pass_rate"] == 7 / 8
     assert measured["warm"]["uncached_input_tokens_per_pass"] is None
-    assert measured["warm"]["codebase_replays"] == 8
     assert measured["warm"]["reported_cost_usd"] is None
     entries[-1]["setup"] = "different"
     manifest.write_text(json.dumps({"trials": entries}), encoding="utf-8")

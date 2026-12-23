@@ -45,8 +45,9 @@ async def test_refresh_freezes_current_acceptance_and_blocks_later_mutation(temp
 
 
 @pytest.mark.asyncio
-async def test_approval_rejects_missing_acceptance(temp_config):
+async def test_approval_rejects_acceptance_removed_while_paused(temp_config):
     docs = write_contract(temp_config)
+    (docs / "ACCEPTANCE.md").write_text("Acceptance: true\n")
 
     async def runner(node, prompt, config):
         return AgentResult(status="APPROVED")
@@ -54,6 +55,7 @@ async def test_approval_rejects_missing_acceptance(temp_config):
     async with open_checkpointer(temp_config) as cp:
         graph = build_graph(temp_config, runner=runner, checkpointer=cp)
         await graph.ainvoke(new_state("demo", "build", specs=True), THREAD)
+        (docs / "ACCEPTANCE.md").unlink()
         result = await graph.ainvoke(Command(resume="approve"), THREAD)
         assert result["phase"] == "escalated" and not result["approved"]
         assert "Cannot freeze held-out" in result["approval_error"]

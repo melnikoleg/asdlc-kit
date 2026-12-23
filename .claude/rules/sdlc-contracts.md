@@ -9,15 +9,13 @@
   (the validate-artifact-schema hook checks for this).
 
 ## Artifact Ownership
-CODEBASE_CONTEXT.md       → codebase-agent (owner, brownfield repos only)
-PRD.md                    → product-agent (owner)
-PLAN.md                   → planner-agent (owner; Start/Healthcheck/E2E drive the e2e gate)
-ADR.md                    → architect-agent (owner)
+PRD.md                    → product-agent (owner; includes Codebase Context for existing repos)
+PLAN.md                   → planner-agent (owner; includes binding Decisions; Start/Healthcheck/E2E drive the e2e gate)
 SPECIFICATIONS.md + specs/ → specification-agent (owner; public, frozen at approval)
 ACCEPTANCE.md             → acceptance-agent (owner, held-out; developer must NOT read it)
 IMPLEMENTATION.md + code  → developer-agent (owner)
 REVIEW.md                 → reviewer-agent (owner)
-QA.md + tests             → qa-agent (owner)
+QA.md + tests             → qa-agent (owner; only without executable specifications)
 DEPLOY.md + infra         → devops-agent (owner, opt-in via /sdlc-deploy)
 PRODUCTION_READINESS.md   → runtime readiness node (owner)
 

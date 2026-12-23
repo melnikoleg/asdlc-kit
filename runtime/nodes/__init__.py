@@ -14,8 +14,6 @@ from .acceptance import (
 )
 from .aggregate import make_aggregate_node, make_route_after_aggregate
 from .approval import make_approval_node, route_after_approval
-from .architect import make_architect_node
-from .codebase import make_codebase_node
 from .developer import make_developer_node
 from .devops import make_devops_node
 from .escalate import make_escalate_node
@@ -28,10 +26,8 @@ from .specification import (make_specification_node, make_spec_preflight_node, r
 from .validate import make_route_after_validate, make_validate_node
 
 __all__ = [
-    "make_codebase_node",
     "make_product_node",
     "make_planner_node",
-    "make_architect_node",
     "make_specification_node",
     "make_spec_preflight_node",
     "route_after_spec_preflight",

@@ -36,7 +36,7 @@ async def test_validation_retry_rechecks_previously_approved_reviewers(temp_conf
     async with open_checkpointer(config) as cp:
         graph = build_graph(config, runner=runner, checkpointer=cp)
         initial = new_state("demo", "build", specs=True)
-        initial["verdicts"] = {"reviewer": "APPROVED", "qa": "APPROVED"}
+        initial["verdicts"] = {"reviewer": "APPROVED"}
         await graph.ainvoke(initial, THREAD)
         failed = await graph.ainvoke(Command(resume="approve"), THREAD)
         assert failed["phase"] == "escalated"
@@ -44,5 +44,5 @@ async def test_validation_retry_rechecks_previously_approved_reviewers(temp_conf
         repaired = True
         result = await retry_validation(graph, await graph.aget_state(THREAD), docs)
         assert result["phase"] == "done"
-        assert sorted(calls) == ["qa", "reviewer"]
+        assert calls == ["reviewer"]
         assert result["acceptance"]["true"]["passed"]

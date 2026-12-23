@@ -1,8 +1,8 @@
 """LangGraph assembly: the deterministic SDLC topology.
 
-    START → codebase → product → planner → architect → acceptance → approval ⏸(interrupt)
+    START → product → planner → specification → spec_preflight → acceptance → approval ⏸(interrupt)
           → developer → validate ──fail──▶ developer (fix) | escalate
-                              └─pass─▶ [reviewer ‖ qa ‖ devops] → aggregate
+                              └─pass─▶ [reviewer (‖ qa without specs) (‖ devops)] → aggregate
     aggregate ──all APPROVED──▶ acceptance_gate ──pass──▶ readiness → END
                                                 └─fail─▶ escalate → END
               ──NEEDS_FIX & budget left──▶ developer (fix)
@@ -43,10 +43,8 @@ def build_graph(config: Config, runner: Callable[..., Any] | None = None, checkp
     g: StateGraph = StateGraph(PipelineState)
 
     # Nodes
-    g.add_node("codebase", N.make_codebase_node(config, runner))
     g.add_node("product", N.make_product_node(config, runner))
     g.add_node("planner", N.make_planner_node(config, runner))
-    g.add_node("architect", N.make_architect_node(config, runner))
     g.add_node("specification", N.make_specification_node(config, runner))
     g.add_node("spec_preflight", N.make_spec_preflight_node(config))
     g.add_node("acceptance", N.make_acceptance_author_node(config, runner))
@@ -63,10 +61,9 @@ def build_graph(config: Config, runner: Callable[..., Any] | None = None, checkp
 
     # Linear planning chain. The held-out acceptance suite is authored before
     # the approval gate so a human can review the objective criteria too.
-    g.add_edge(START, "codebase")
+    g.add_edge(START, "product")
     # A planning agent that does not approve stops the run before the human gate.
-    for node, following in (("codebase", "product"), ("product", "planner"),
-                            ("planner", "architect"), ("architect", "specification"),
+    for node, following in (("product", "planner"), ("planner", "specification"),
                             ("acceptance", "approval")):
         g.add_conditional_edges(node, route_planning(following),
                                 {following: following, "escalate": "escalate"})

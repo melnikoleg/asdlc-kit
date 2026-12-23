@@ -30,7 +30,7 @@ from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config
 from .dashboard import build_dashboard_data, render_html
 from .graph import build_graph
-from .recovery import retry_spec_author, retry_spec_preflight
+from .recovery import retry as retry_pipeline
 from .state import new_state, validate_issue
 from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
 
@@ -82,7 +82,6 @@ def _shape(result: dict[str, Any]) -> dict[str, Any]:
         "worktree": result.get("worktree"),
         "provider": result.get("provider"),
         "skill_cache": result.get("skill_cache", False),
-        "skill_cache_status": result.get("skill_cache_status"),
         "agent_providers": result.get("agent_providers", {}),
         "iteration": result.get("iteration", 0),
         "failing_agents": result.get("failing_agents", []),
@@ -172,30 +171,14 @@ async def resume(issue: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@app.post("/pipelines/{issue}/retry-spec-preflight")
-async def retry_preflight(issue: str) -> dict[str, Any]:
+@app.post("/pipelines/{issue}/retry")
+async def retry(issue: str) -> dict[str, Any]:
     try:
         validate_issue(issue)
         with issue_lock(_config, issue):
             graph, snapshot = await _graph_for_saved(issue)
             config = saved_checkout(_config, snapshot.values)
-            result = await retry_spec_preflight(graph, snapshot, config.docs_for(issue))
-            cleanup_checkout(config, result)
-            return _shape(result)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (OSError, RuntimeError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@app.post("/pipelines/{issue}/retry-spec-author")
-async def retry_author(issue: str) -> dict[str, Any]:
-    try:
-        validate_issue(issue)
-        with issue_lock(_config, issue):
-            graph, snapshot = await _graph_for_saved(issue)
-            config = saved_checkout(_config, snapshot.values)
-            result = await retry_spec_author(graph, snapshot)
+            result = await retry_pipeline(graph, snapshot, config.docs_for(issue), config.max_iterations)
             cleanup_checkout(config, result)
             return _shape(result)
     except (ValueError, OSError, RuntimeError) as exc:

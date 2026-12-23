@@ -22,12 +22,10 @@ def make_approval_node(config: Config):
 
         issue = state["issue"]
         verdicts = state.get("verdicts", {})
-        adr = (config.docs_for(issue) / "ADR.md").is_file()
         decision = interrupt(
             {
                 "issue": issue,
                 "message": "PLAN READY — type 'approve' to implement or 'cancel' to stop.",
-                "adr": adr,
                 "verdicts": verdicts,
                 "specifications": bool(state.get("specs")),
                 "spec_hash": state.get("spec_hash") if state.get("specs") else None,

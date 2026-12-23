@@ -14,6 +14,7 @@ def _prompt(state: PipelineState, config: Config) -> str:
         f"Requirement:\n{state['requirement']}\n\n"
         f"Write docs/{issue}/PRD.md with binary-testable acceptance criteria, "
         f"and stable AC-1, AC-2, ... identifiers for every criterion, "
+        f"and a Codebase Context section if the repo already has source code, "
         f"following your agent definition and the project rules. "
         f"End with your JSON verdict."
     )

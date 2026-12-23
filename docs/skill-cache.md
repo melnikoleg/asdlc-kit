@@ -5,7 +5,7 @@ Paper: [Ni et al., *How Much Skill Orchestration Can LLM Agents Compile Away?*
 
 This experimental subsystem implements the paper's observe–compile–qualify–
 execute/deoptimize lifecycle **inside asdlc-kit**, with both Claude and Codex.
-It extends the initial narrow `codebase-agent` report cache and adds a generic
+It provides a generic
 capsule engine for arbitrary skills. It is not the authors' original code and
 is **not benchmark-equivalent** to their research prototype.
 
@@ -38,7 +38,7 @@ human approval, specs, validation, reviewer/QA and held-out acceptance gates.
   disables networking, runs with dropped capabilities, and mounts the
   workspace read-only. Outputs go to a session-specific staging directory.
 - No Docker: the original model/skill continues; no untrusted local program
-  execution takes place. The original narrow report-only cache still works.
+  execution takes place.
 
 `local-test` in the Python API exists only for trusted unit test fixtures.
 The production CLI does **not** expose this unsafe runner.
@@ -69,10 +69,9 @@ unchanged workspace, but **never** automatically declares it applicable. The exe
 executor using its ordinary shell tool. Missing Docker, mismatched request,
 unavailable bindings and failed programs return control to the original agent.
 
-Automatic trace compilation currently targets codebase, product, planner,
-architect, developer, specification and devops roles. Independent
+Automatic trace compilation currently targets product, planner, developer,
+specification and devops roles. Independent
 acceptance/reviewer/QA agents are intentionally excluded from this optimization.
-Codebase report reuse remains a separate safe direct fast path.
 
 Observations live under `.asdlc/skill-cache/observations/`; compiled capsules
 under `.asdlc/skill-cache/compiled/`; short-lived execution sessions under
@@ -84,11 +83,11 @@ You may also compile any completed invocation independently of LangGraph.
 
 ~~~bash
 # A provider-neutral JSON observation (see examples below) and a SKILL.md file
-asdlc-skillcache compile --role codebase --request "Inspect module" \
-  --trace observed.json --skill .claude/agents/codebase-agent.md \
+asdlc-skillcache compile --role planner --request "Plan module" \
+  --trace observed.json --skill .claude/agents/planner-agent.md \
   --provider codex --workspace .
 
-asdlc-skillcache lookup --role codebase --request "Inspect module" --workspace .
+asdlc-skillcache lookup --role planner --request "Plan module" --workspace .
 asdlc-skillcache inspect --capsule .asdlc/skill-cache/compiled/<hash>.json
 
 asdlc-skillcache qualify --capsule .asdlc/skill-cache/compiled/<hash>.json \
@@ -150,20 +149,11 @@ to `qualify --examples` (for example, `{"value": 5}`). Store this fixture
 outside the source workspace. To retry an interrupted program, run `continue`
 with empty bindings. Each attempt starts from the last committed staging output.
 The agent must explicitly promote generated files to the live workspace.
-The codebase-report cache has additional exact-match constraints.
 
 This version does **not** claim the paper's 74–81% token savings. Compile/replay
 latency and the quality of model-generated capsules need to be measured on
 representative real workspaces. Tests use trusted synthetic programs; a live
 authenticated Claude+Codex benchmark is still required.
-
-## Initial report-only cache
-
-The original `codebase-agent` capsule remains supported. It records a
-successful `CODEBASE_CONTEXT.md`, qualifies a deterministic copy, and
-replays only with the same request and repository fingerprint. Its status is
-visible in `docs/{issue}/STATE.json` and the readiness report. In contrast,
-general hybrid capsules run through the model/executor interface above.
 
 ## Further reading
 

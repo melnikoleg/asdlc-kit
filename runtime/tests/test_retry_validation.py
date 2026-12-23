@@ -26,7 +26,7 @@ async def test_retry_validation_routes_to_gate(tmp_path, monkeypatch):
     saved = snapshot()
     assert await recovery.retry_validation(graph, saved, tmp_path) == {"phase": "done"}
     graph.aupdate_state.assert_awaited_once_with(
-        saved.config, {"failing_agents": ["reviewer", "qa"]}, as_node="developer",
+        saved.config, {"failing_agents": ["reviewer"]}, as_node="developer",
     )
     graph.ainvoke.assert_awaited_once_with(None, "checkpoint")
 

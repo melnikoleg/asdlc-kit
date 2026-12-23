@@ -41,7 +41,7 @@ def report(manifest: Path) -> dict:
 
     result = {}
     for arm in ARMS:
-        passed = incomplete = codebase_replays = capsules_offered = 0
+        passed = incomplete = capsules_offered = 0
         usage_complete = True
         durations = []
         all_metrics = {}
@@ -55,7 +55,6 @@ def report(manifest: Path) -> dict:
                 raise ValueError(f"Unexpected SkillCache setting for {directory}")
             passed += phase == "done"
             incomplete += phase not in {"done", "escalated"}
-            codebase_replays += state.get("skill_cache_status") == "hit"
             durations.append(entry["elapsed_ms"])
             records = load_metrics(directory)
             usage_complete = usage_complete and bool(records and all(
@@ -87,7 +86,6 @@ def report(manifest: Path) -> dict:
             "compiler_calls": totals["compiler_calls"],
             "compiler_outcomes": dict(compiler_outcomes),
             "capsules_offered": capsules_offered,
-            "codebase_replays": codebase_replays,
             "complete_usage_reports": usage_complete and not incomplete,
         }
     return result
