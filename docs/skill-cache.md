@@ -47,7 +47,7 @@ The production CLI does **not** expose this unsafe runner.
 
 ~~~bash
 # Full opt-in mode: capture real tool events and compile after completed runs
-asdlc-runtime orders "Implement order workflow" --specs --skill-cache
+asdlc-runtime orders "Implement order workflow" --skill-cache
 
 # Works with either provider
 asdlc-runtime orders "Implement order workflow" --provider claude --skill-cache

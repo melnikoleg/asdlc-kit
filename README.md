@@ -9,11 +9,11 @@ From your project root, run `bash /path/to/asdlc-kit/install.sh`. You need Pytho
 ## Start in chat
 
 - **Codex** — `$asdlc Add CSV export for orders`
-- **Claude Code** — `/factory order-export "Add CSV export for orders"`
+- **Claude Code** — `/factory Add CSV export for orders`
 
-The chat returns the issue and links to the plan. Review the requirements, plan and any public specifications, then explicitly confirm in chat. Ask for the saved status by issue name. If the run stopped, continue the same issue. If Codex requests permission to launch the runtime, approve the specific command in chat.
+The chat shows one line per acceptance criterion and links to the plan. Specs marked `⚠` pass before any code exists, so check those first. Answer yes to start implementation. At the end the chat gives the branch and the commands to merge it. Commit files the feature needs before starting, because each issue runs in a worktree created from `HEAD`. Ask for the saved status by issue name. If the run stopped, continue the same issue. If Codex requests permission to launch the runtime, approve the specific command in chat.
 
-The plan includes validation and the test strategy. An independent agent prepares held-out acceptance checks before approval. The runtime keeps those checks out of the developer prompt and runs them after review. Optional `--specs` adds executable public specifications that are frozen at approval.
+The plan includes validation and the test strategy. An independent agent prepares held-out acceptance checks before approval. The runtime keeps those checks out of the developer prompt and runs them after review. Executable public specifications are on by default and frozen at approval. Use `--no-specs` for small changes.
 
 ## Automation
 

@@ -183,7 +183,7 @@ def main():
             if not workspace.exists():
                 workspace.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(["git", "clone", "--no-local", str(args.fixture), str(workspace)], check=True)
-            action = ["--resume"] if phase(workspace, task) else [tasks[task], "--provider", "codex"]
+            action = ["--resume"] if phase(workspace, task) else [tasks[task], "--provider", "codex", "--no-specs"]
             code, elapsed = invoke(workspace, KIT, task, action, workspace / "planning.log")
             write_json(workspace / "planning-receipt.json", {"exit_code": code, "elapsed_ms": elapsed})
         return

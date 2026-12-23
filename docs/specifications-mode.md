@@ -1,8 +1,8 @@
 # Executable Specifications mode
 
-Enable with `asdlc-runtime orders "Implement order workflow" --specs` or
-`/factory orders "Implement order workflow" --specs`. Disabled by default
-for backwards compatibility. The server accepts `"specs": true` on `POST /pipelines`.
+On by default. Turn it off for a small change with
+`asdlc-runtime orders "Fix a typo" --no-specs`, or `"specs": false` on
+`POST /pipelines`. Saved issues keep the mode they started with.
 
 ## Pipeline
 

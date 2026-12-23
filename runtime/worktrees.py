@@ -6,6 +6,7 @@ from hashlib import sha256
 import fcntl
 import os
 from pathlib import Path
+import shlex
 import subprocess
 
 from .state import validate_issue
@@ -123,3 +124,24 @@ def cleanup_checkout(config, state, *, pending=False):
     dirty = _git(path, "status", "--porcelain", "--untracked-files=all")
     if not dirty.returncode and not dirty.stdout:
         _git(primary, "worktree", "remove", str(path))
+
+
+def uncommitted_files(root):
+    """Changed and untracked paths; a new issue worktree starts from HEAD without them."""
+    return [line[3:] for line in _git(root, "status", "--porcelain").stdout.splitlines()]
+
+
+def merge_steps(state):
+    """Commands that take a finished issue into the primary checkout."""
+    path = Path(state["worktree"]) if state.get("worktree") else None
+    if not path or not path.is_dir():
+        return []
+    branch = _git(path, "symbolic-ref", "--short", "HEAD").stdout.strip()
+    tree = shlex.quote(str(path))
+    steps = [f"Worktree: {path}", f"Branch: {branch or 'detached HEAD'}"]
+    if uncommitted_files(path):
+        steps.append(f"Commit: git -C {tree} add -A && git -C {tree} commit -m {shlex.quote(state['issue'])}")
+    if branch:
+        primary = shlex.quote(str(primary_checkout(path)))
+        steps.append(f"Merge: git -C {primary} merge {shlex.quote(branch)}")
+    return steps

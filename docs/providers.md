@@ -19,17 +19,17 @@ already exist. It never overwrites a project's existing AGENTS.md.
 
 ~~~bash
 # 1) Codex pipeline (default)
-asdlc-runtime auth-api "Build auth API" --specs
+asdlc-runtime auth-api "Build auth API"
 
 # 2) Explicit Codex-only; Claude need not be installed
-asdlc-runtime auth-api "Build auth API" --provider codex --specs
+asdlc-runtime auth-api "Build auth API" --provider codex
 
 # 3) Hybrid: Codex default with Claude review
-asdlc-runtime auth-api "Build auth API" --specs \
+asdlc-runtime auth-api "Build auth API" \
   --agent-provider reviewer=claude
 
 # 4) Hybrid: Claude default with Codex developer
-asdlc-runtime auth-api "Build auth API" --provider claude --specs \
+asdlc-runtime auth-api "Build auth API" --provider claude \
   --agent-provider developer=codex
 
 # 5) Human approves after reviewing PRD, PLAN and SPECIFICATIONS
@@ -98,5 +98,5 @@ endpoint restore provider routing independently of concurrent HTTP requests.
 - The Codex CLI may need dependencies installed beforehand because the
   workspace-write sandbox typically limits network access.
 - The same role instructions were authored originally for Claude Code; while
-  they are supplied to Codex, behavior can vary. Run a small --specs smoke test
+  they are supplied to Codex, behavior can vary. Run a small smoke test
   before relying on a production pipeline.

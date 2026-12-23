@@ -10,7 +10,7 @@ import pytest
 
 from runtime.config import load_config
 from runtime.validation import run_command, running_app
-from runtime.worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
+from runtime.worktrees import cleanup_checkout, issue_lock, merge_steps, saved_checkout, start_checkout, uncommitted_files
 
 
 def git(root, *args):
@@ -113,3 +113,21 @@ def test_parallel_apps_keep_ports_and_writable_data_separate(tmp_path):
     with running_app({}, tmp_path) as env:
         assert "ASDLC_TEST_PORT" not in env
         assert Path(env["ASDLC_TEST_DATA_DIR"]).is_dir()
+
+
+def test_uncommitted_files_and_merge_steps(repo):
+    config = load_config()
+    (repo / "draft.txt").touch()
+    assert uncommitted_files(repo) == ["draft.txt"]
+    checkout, _ = start_checkout(config, "steps")
+    assert not (checkout.repo_root / "draft.txt").exists()
+
+    state = {"issue": "steps", "worktree": str(checkout.repo_root)}
+    (checkout.repo_root / "feature.txt").touch()
+    commands = [step.split(": ", 1)[1] for step in merge_steps(state) if step.startswith(("Commit", "Merge"))]
+    assert len(commands) == 2
+    for command in commands:
+        subprocess.run(command, shell=True, check=True, capture_output=True)
+    assert (repo / "feature.txt").is_file()
+    assert [step for step in merge_steps(state) if step.startswith("Commit")] == []
+    assert merge_steps({"issue": "none"}) == []

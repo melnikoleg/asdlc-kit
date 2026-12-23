@@ -28,22 +28,52 @@ from langgraph.types import Command
 from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config, parse_agent_provider_args, required_providers
 from .graph import build_graph
+from .specifications import SpecificationError, load_specifications
 from .state import new_state, validate_issue
-from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
+from .worktrees import (
+    cleanup_checkout, issue_lock, merge_steps, saved_checkout, start_checkout, uncommitted_files,
+)
 
 
-def _print_interrupt(result: dict, plan_path) -> bool:
-    interrupts = result.get("__interrupt__") if isinstance(result, dict) else None
-    if not interrupts:
-        return False
-    for itr in interrupts:
-        payload = getattr(itr, "value", itr)
-        print("\n⏸  APPROVAL REQUIRED")
-        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
-    issue = result["issue"]
-    print(f"\nPlan: {plan_path}")
-    print(f"Next: asdlc-runtime {issue} --approve or --cancel")
-    return True
+def _print_approval(state: dict, docs) -> None:
+    """One line per criterion, suspicious specs first, then the documents."""
+    if state.get("specs"):
+        baseline = state.get("spec_baseline") or {}
+        rows = []
+        try:
+            for spec in load_specifications(docs):
+                results = [baseline.get(f"{spec.ac_id}: {cmd}", "not run") for cmd in spec.commands]
+                flagged = "green" in results
+                note = " (passes before any code: regression check or empty test?)" if flagged else ""
+                rows.append((not flagged, f"{'⚠' if flagged else '•'} {spec.ac_id}: {spec.then} "
+                                          f"[{', '.join(dict.fromkeys(results))}]{note}"))
+        except SpecificationError as exc:
+            print(f"Specifications changed and are now invalid: {exc}")
+        for _, line in sorted(rows, key=lambda row: row[0]):
+            print(line)
+    else:
+        print("Executable specifications: off")
+    for name in ("PRD", "PLAN", "ADR", "SPECIFICATIONS"):
+        if (docs / f"{name}.md").is_file():
+            print(f"{name.capitalize() if name == 'PLAN' else name}: {docs / name}.md")
+    print(f"Next: asdlc-runtime {state['issue']} --approve or --cancel")
+
+
+def _print_result(state: dict, docs) -> None:
+    """Why the run stopped, or what passed and how to take the change."""
+    if state.get("phase") != "done":
+        escalation = docs / "ESCALATION.md"
+        if escalation.is_file():
+            for line in escalation.read_text(encoding="utf-8").splitlines():
+                if line.startswith("- Reason: "):
+                    print(line.removeprefix("- "))
+            print(f"Details: {escalation}")
+        return
+    for label, key in (("Checks", "validation"), ("Held-out acceptance", "acceptance")):
+        results = state.get(key, {}).values()
+        print(f"{label}: {sum(bool(r.get('passed')) for r in results)}/{len(results)} passed")
+    for step in merge_steps(state):
+        print(step)
 
 
 def _print_final(state: dict) -> None:
@@ -108,14 +138,13 @@ async def _run_locked(args, config, issue, followup):
                 if snapshot.next:
                     print(f"Pending stage: {', '.join(snapshot.next)}")
                 if awaiting_approval:
-                    print(f"Plan: {config.docs_for(issue) / 'PLAN.md'}")
-                    print(f"Next: asdlc-runtime {issue} --approve or --cancel")
+                    _print_approval(state, config.docs_for(issue))
                 elif snapshot.next:
                     print(f"Next: asdlc-runtime {issue} --resume after the current run stops")
                 elif state.get("spec_error"):
                     print(f"Specification: {state['spec_error']}. Start a new issue for approval.")
-                elif phase == "escalated":
-                    print(f"Details: {config.docs_for(issue) / 'ESCALATION.md'}")
+                else:
+                    _print_result(state, config.docs_for(issue))
                 return int(args.resume and not awaiting_approval and phase != "done")
 
             if (args.approve or args.cancel) and not awaiting_approval:
@@ -165,7 +194,12 @@ async def _run_locked(args, config, issue, followup):
             except ValueError as exc:
                 print(f"error: {exc}", file=sys.stderr)
                 return 2
+            uncommitted = uncommitted_files(config.repo_root)
             config, owns = start_checkout(config, issue)
+            if owns and uncommitted:
+                print(f"⚠ {len(uncommitted)} uncommitted file(s) may be missing from the issue worktree: "
+                      + ", ".join(uncommitted[:5]) + (", ..." if len(uncommitted) > 5 else ""),
+                      file=sys.stderr, flush=True)
             if owns or (config.repo_root / ".git").is_file():
                 initial.update(worktree=str(config.repo_root), owns_worktree=owns)
             if initial.get("worktree"):
@@ -173,10 +207,13 @@ async def _run_locked(args, config, issue, followup):
             graph = build_graph(config, checkpointer=cp)
             result = await graph.ainvoke(initial, thread)
 
-        if _print_interrupt(result, config.docs_for(issue) / "PLAN.md"):
+        if result.get("__interrupt__"):
+            print("\n⏸  APPROVAL REQUIRED")
+            _print_approval(result, config.docs_for(issue))
             return 0
         cleanup_checkout(config, result)
         _print_final(result)
+        _print_result(result, config.docs_for(issue))
         return 0 if result.get("phase") == "done" else 1
 
 
@@ -185,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("issue", help="kebab-case issue name (also the resume thread id)")
     parser.add_argument("requirement", nargs="?", help="requirement text (to start a pipeline)")
     parser.add_argument("--devops", action="store_true", help="also run devops-agent (Docker/CI)")
-    parser.add_argument("--specs", action="store_true", help="enable pre-approved executable business specifications")
+    parser.add_argument("--specs", action=argparse.BooleanOptionalAction, default=True,
+                        help="executable business specifications, on by default; use --no-specs for small changes")
     parser.add_argument("--skill-cache", action="store_true",
                         help="opt-in trace-grounded compilation and guarded replay for eligible agents")
     parser.add_argument("--skill-cache-match", choices=("exact", "role"), default="exact",

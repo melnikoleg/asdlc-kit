@@ -138,7 +138,7 @@ def test_cli_status_and_resume_preserve_approval_and_provider(
     ))
     monkeypatch.setattr(cli.shutil, "which", lambda binary: binary)
 
-    assert cli.main([ISSUE, "Export orders", "--provider", provider]) == 0
+    assert cli.main([ISSUE, "Export orders", "--provider", provider, "--no-specs"]) == 0
     assert "APPROVAL REQUIRED" in capsys.readouterr().out
     assert cli.main([ISSUE, "--resume"]) == 0
     status = capsys.readouterr().out
@@ -479,6 +479,40 @@ async def test_approval_shows_spec_results_before_implementation(temp_config, bo
     assert list(payload["spec_baseline"].values()) == [expected]
 
 
+def test_cli_summarizes_approval_and_result(temp_config, monkeypatch, capsys):
+    from runtime import cli
+
+    write_specs(temp_config, "pass\n")
+    docs = temp_config.docs_for(ISSUE)
+    (docs / "PRD.md").write_text("AC-1: behaves\nAC-2: fails first\n")
+    (docs / "specs" / "red.py").write_text(
+        "import pathlib\nassert pathlib.Path('built').exists()\n")
+    contract = (docs / "SPECIFICATIONS.md").read_text()
+    (docs / "SPECIFICATIONS.md").write_text(
+        "## AC-2\nGiven: a\nWhen: b\nThen: built\n"
+        f"Spec: {sys.executable} docs/demo/specs/red.py\n{contract}")
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+
+    async def runner(node, prompt, config):
+        if node == "developer":
+            (config.repo_root / "built").touch()
+        return AgentResult(status="APPROVED")
+
+    monkeypatch.setattr(cli.shutil, "which", lambda binary: binary)
+    monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
+        config, runner=runner, checkpointer=checkpointer,
+    ))
+    assert cli.main([ISSUE, "Export orders"]) == 0  # specs are on by default
+    started = capsys.readouterr().out
+    assert cli.main([ISSUE, "--status"]) == 0
+    for out in (started, capsys.readouterr().out):
+        assert "• AC-2: built [red (exit 1)]" in out
+        assert out.index("⚠ AC-1: c [green]") < out.index("• AC-2")
+    assert cli.main([ISSUE, "--approve"]) == 0
+    assert "Held-out acceptance: 1/1 passed" in capsys.readouterr().out
+
+
 @pytest.mark.asyncio
 async def test_app_crash_before_specs_goes_to_developer(temp_config):
     write_specs(temp_config, "pass\n")
@@ -564,7 +598,7 @@ def test_freehand_checkpoint_copies_wait_for_independent_approval(temp_config, m
     monkeypatch.setattr(cli, "build_graph", lambda config, checkpointer: build_graph(
         config, runner=mock_runner(), checkpointer=checkpointer,
     ))
-    assert cli.main([ISSUE, "Export orders", "--provider", "codex"]) == 0
+    assert cli.main([ISSUE, "Export orders", "--provider", "codex", "--no-specs"]) == 0
     assert "APPROVAL REQUIRED" in capsys.readouterr().out
 
     original = temp_config.repo_root

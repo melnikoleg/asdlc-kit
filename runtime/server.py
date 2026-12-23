@@ -53,7 +53,7 @@ class StartRequest(BaseModel):
     requirement: str
     worktree: str | None = None
     devops: bool = False
-    specs: bool = False
+    specs: bool = True
     skill_cache: bool = False
     skill_cache_match: str = "exact"
     provider: str | None = None

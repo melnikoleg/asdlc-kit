@@ -55,7 +55,7 @@ START → codebase → product → planner → architect → specification → s
                           └─pass─▶ [reviewer ‖ qa (‖ devops if --devops)] → aggregate
 
 validate = PLAN.md `Validation:` commands, approved executable `Spec:` checks
-(with --specs), then the plan's `E2E:` against the booted app.
+(unless --no-specs), then the plan's `E2E:` against the booted app.
 codebase is skipped (no LLM call) on a greenfield repo.
 A planning agent that is not APPROVED, or an ACCEPTANCE.md without checks,
 escalates before approval.
@@ -108,7 +108,7 @@ For full details, see [provider routing](../docs/providers.md) and
 
 ## Usage — CLI
 
-Provider selection: `asdlc-runtime demo-feature "Build TODO API" --provider codex --specs`.
+Provider selection: `asdlc-runtime demo-feature "Build TODO API" --provider codex`.
 For hybrid routing add `--agent-provider developer=codex` (repeatable).
 Selections are checkpointed and reused on `--approve`/`--resume`. See
 [Provider setup](../docs/providers.md).
