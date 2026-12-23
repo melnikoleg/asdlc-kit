@@ -46,7 +46,6 @@ def write_strategy(config, fields: dict):
     docs = config.docs_for(ISSUE)
     docs.mkdir(parents=True, exist_ok=True)
     with (docs / "PLAN.md").open("a") as plan:
-        plan.write("Type: http-api\n")
         plan.writelines(f"{key}: {value}\n" for key, value in fields.items())
 
 
@@ -367,17 +366,40 @@ async def test_e2e_and_heldout_run_against_booted_app(temp_config):
 
 
 @pytest.mark.asyncio
-async def test_prompts_carry_the_e2e_contract(temp_config):
+@pytest.mark.parametrize("qa_breaks_e2e", [False, True])
+async def test_host_e2e_handoff_and_retest(temp_config, qa_breaks_e2e):
     prompts = {}
+    root = temp_config.repo_root
+    ready = root / "ready"
+    checked = root / "e2e-checked"
+    accepted = root / "accepted"
 
     async def spy(node, prompt, config):
         prompts.setdefault(node, prompt)
+        if node == "developer":
+            assert "pending host validation" in prompt
+            assert "asdlc-e2e" not in prompt
+            if "FIX MODE" not in prompt:
+                ready.touch()
+        if node == "qa":
+            assert checked.is_file()
+            assert "pending host validation" in prompt
+            assert "asdlc-e2e" not in prompt
+            if qa_breaks_e2e:
+                ready.unlink()
         return AgentResult(status="APPROVED")
 
-    await drive(temp_config, runner=spy)
+    outcome = await drive(
+        temp_config, runner=spy,
+        strategy={"Type": "cli", "E2E": "test -f ready && touch e2e-checked"},
+        acceptance_cmd="touch accepted",
+    )
     for node in ("developer", "qa", "acceptance", "planner"):
         assert "PLAN.md" in prompts[node], node
-    assert "asdlc-e2e" in prompts["developer"] and "asdlc-e2e" in prompts["qa"]
+    final = outcome["final"]
+    assert final["validation"]["E2E: test -f ready && touch e2e-checked"]["passed"] is not qa_breaks_e2e
+    assert final["phase"] == ("escalated" if qa_breaks_e2e else "done")
+    assert accepted.is_file() is not qa_breaks_e2e
 
 
 @pytest.mark.asyncio

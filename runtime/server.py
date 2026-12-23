@@ -30,6 +30,7 @@ from .checkpoint import open_checkpointer
 from .config import configure_providers, load_config
 from .dashboard import build_dashboard_data, render_html
 from .graph import build_graph
+from .recovery import retry_spec_author, retry_spec_preflight
 from .state import new_state, validate_issue
 from .worktrees import cleanup_checkout, issue_lock, saved_checkout, start_checkout
 
@@ -168,6 +169,36 @@ async def resume(issue: str) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/pipelines/{issue}/retry-spec-preflight")
+async def retry_preflight(issue: str) -> dict[str, Any]:
+    try:
+        validate_issue(issue)
+        with issue_lock(_config, issue):
+            graph, snapshot = await _graph_for_saved(issue)
+            config = saved_checkout(_config, snapshot.values)
+            result = await retry_spec_preflight(graph, snapshot, config.docs_for(issue))
+            cleanup_checkout(config, result)
+            return _shape(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/pipelines/{issue}/retry-spec-author")
+async def retry_author(issue: str) -> dict[str, Any]:
+    try:
+        validate_issue(issue)
+        with issue_lock(_config, issue):
+            graph, snapshot = await _graph_for_saved(issue)
+            config = saved_checkout(_config, snapshot.values)
+            result = await retry_spec_author(graph, snapshot)
+            cleanup_checkout(config, result)
+            return _shape(result)
+    except (ValueError, OSError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

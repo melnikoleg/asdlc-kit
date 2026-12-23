@@ -5,7 +5,7 @@ from typing import Any
 
 from ..config import Config
 from ..metrics import build_metric
-from ..specifications import baseline, preflight
+from ..specifications import baseline, contract_sha256, preflight
 from ..state import PipelineState
 from ._common import Runner, base_update
 
@@ -24,12 +24,19 @@ def make_specification_node(config: Config, runner: Runner):
             f"docs/{issue}/specs/. Tests MUST contain meaningful assertions against the "
             f"observable behavior; use the existing stack's test framework. Do not "
             f"change implementation code. Tests are allowed to fail before implementation. "
+            f"Run sandbox-compatible checks. Mark checks requiring loopback, Docker, or other "
+            f"unavailable host capabilities pending host validation. Inability to run those "
+            f"checks alone is not NEEDS_FIX; require real meaningful assertions. "
             f"Do NOT edit held-out ACCEPTANCE.md. End with your JSON verdict."
         )
+        if state.get("spec_status") == "NEEDS_FIX" and state.get("spec_issues"):
+            prompt += f" Previous specification issues: {state['spec_issues']}"
         result = await runner("specification", prompt, config)
         metric = build_metric("specification", result.status, result.usage, state.get("iteration", 0))
         update = base_update(state, "specification", config, metric=metric)
         update["artifacts"] = result.artifacts
+        update["spec_status"] = result.status
+        update["spec_issues"] = result.issues
         if result.status != "APPROVED":
             update["spec_error"] = f"specification-agent returned {result.status}"
         return update
@@ -42,6 +49,8 @@ def make_spec_preflight_node(config: Config):
             return {}
         digest, error = preflight(config.docs_for(state["issue"]))
         error = state.get("spec_error") or error
+        if not error and state.get("spec_retry_hash") and digest != state["spec_retry_hash"]:
+            error = "specification contract changed during retry"
         if error:
             digest = None
         results = {} if error else baseline(config.docs_for(state["issue"]), config.repo_root)
@@ -49,6 +58,11 @@ def make_spec_preflight_node(config: Config):
         update["spec_baseline"] = results
         update["spec_hash"] = digest
         update["spec_error"] = error
+        if error and not state.get("spec_error") and not state.get("spec_retry_hash"):
+            try:
+                update["spec_retry_hash"] = contract_sha256(config.docs_for(state["issue"]))
+            except (OSError, ValueError):
+                pass
         return update
     return _node
 

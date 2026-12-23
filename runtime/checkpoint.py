@@ -15,6 +15,8 @@ context managers via :func:`open_checkpointer`::
 
 from __future__ import annotations
 
+import asyncio
+import fcntl
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -33,11 +35,21 @@ async def open_checkpointer(config: Config) -> AsyncIterator[object]:
 
 @asynccontextmanager
 async def _sqlite(config: Config) -> AsyncIterator[object]:
+    import aiosqlite
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     config.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-    async with AsyncSqliteSaver.from_conn_string(str(config.sqlite_path)) as saver:
-        await saver.setup()
+    async with aiosqlite.connect(str(config.sqlite_path), timeout=60) as conn:
+        saver = AsyncSqliteSaver(conn)
+        # WAL initialization and schema migration must be serialized across processes.
+        with config.sqlite_path.with_suffix(config.sqlite_path.suffix + ".setup.lock").open("a") as lock:
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    await asyncio.sleep(0.05)
+            await saver.setup()
         yield saver
 
 

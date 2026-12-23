@@ -23,6 +23,14 @@ _HELD_OUT_NOTE = (
     "graded independently. Implement to the PRD criteria, not to those tests."
 )
 
+_VALIDATION_HANDOFF = (
+    "Run sandbox-compatible validation and capture real output. "
+    "The host runtime runs the declared E2E checks and any PLAN.md validation requiring "
+    "loopback, Docker, or other unavailable host capabilities. Mark those checks pending "
+    "host validation. Approve handoff if implementation is ready and only host checks remain. "
+    "Report genuine implementation failures. "
+)
+
 
 def _normal_prompt(issue: str) -> str:
     return (
@@ -33,8 +41,8 @@ def _normal_prompt(issue: str) -> str:
         f"Given/When/Then scenarios; never modify SPECIFICATIONS.md, PRD.md, "
         f"or docs/{issue}/specs/ (approved immutable contract). Write code files and "
         f"docs/{issue}/IMPLEMENTATION.md. Make every `E2E:` command in PLAN.md pass "
-        f"(use TEST_STRATEGY.md for older plans); run them with "
-        f"`asdlc-e2e {issue} -- <command>`, which boots the app first. "
+        f"(use TEST_STRATEGY.md for older plans). "
+        f"{_VALIDATION_HANDOFF}"
         f"{_HELD_OUT_NOTE.format(issue=issue)} "
         f"End with your JSON verdict."
     )
@@ -79,7 +87,7 @@ def _fix_prompt(
         + f"Address ONLY these blocking issues. "
         f"Do not change unrelated files or approved specs/tests under docs/{issue}/specs/. "
         f"Fix failing public specification checks by changing implementation, not the tests. "
-        f"Re-run validation. "
+        f"{_VALIDATION_HANDOFF}"
         f"{_HELD_OUT_NOTE.format(issue=issue)} "
         f"Update docs/{issue}/IMPLEMENTATION.md. End with your JSON verdict."
         + (f"\n\nFailed validation/e2e commands:{failed}" if failed else "")

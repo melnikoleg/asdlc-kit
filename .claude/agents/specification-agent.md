@@ -35,6 +35,9 @@ and healthchecks the app; your tests must only connect to it.
 Write actual assertions of domain behavior, both success and failure paths;
 no no-op tests, stubs that always pass, fake results, or `true`/`echo` commands.
 Tests may fail before implementation. Do not modify production implementation.
+Run sandbox-compatible checks. Mark checks requiring unavailable host capabilities
+pending host validation. Inability to execute those checks alone does not require
+NEEDS_FIX. Meaningful assertions remain required.
 Do not read or edit ACCEPTANCE.md (held-out).
 
 The runtime freezes the PRD, SPECIFICATIONS.md and specs/ test sources at

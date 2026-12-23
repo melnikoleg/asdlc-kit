@@ -61,6 +61,47 @@ def _files(docs: Path) -> list[Path]:
     return [prd, spec, *test_files]
 
 
+def _compose_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (
+        rf'bash scripts/asdlc-test-app\.sh compose run --build --rm -v '
+        rf'"\$PWD/docs/{re.escape(docs.name)}/specs:/specs:ro" '
+        r'integration python -m pytest -c /app/src/pyproject\.toml '
+        r'/specs/test_storage_failure\.py -q'
+    )
+    if not re.fullmatch(pattern, command):
+        return False
+    script = docs.parent.parent / "scripts" / "asdlc-test-app.sh"
+    target = docs / "specs" / "test_storage_failure.py"
+    return (script.is_file() and not script.is_symlink()
+            and not script.parent.is_symlink() and target in files[2:])
+
+
+def _playwright_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (rf"npx playwright test --config=docs/{re.escape(docs.name)}/specs/"
+               r"playwright\.config\.mjs(?: --project=[A-Za-z0-9][A-Za-z0-9_-]*)?")
+    return (re.fullmatch(pattern, command) is not None
+            and docs / "specs" / "playwright.config.mjs" in files[2:])
+
+
+def _npm_playwright_spec_target(command: str, docs: Path, files: list[Path]) -> bool:
+    pattern = (rf"npm exec -- playwright test --config=docs/{re.escape(docs.name)}/specs/"
+               r"playwright\.config\.mjs ([A-Za-z0-9_-]+\.spec\.mjs) "
+               r"--grep '[A-Za-z0-9][A-Za-z0-9 _-]{0,80}'")
+    match = re.fullmatch(pattern, command)
+    config = docs / "specs" / "playwright.config.mjs"
+    if not match or config not in files[2:]:
+        return False
+    text = config.read_text(encoding="utf-8")
+    directories = re.findall(r"""^\s*testDir\s*:\s*["']([^"']+)["']\s*,""", text, re.MULTILINE)
+    if len(directories) != 1 or len(re.findall(r"^\s*testDir\s*:", text, re.MULTILINE)) != 1:
+        return False
+    directory = directories[0]
+    if directory != "." and not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", directory):
+        return False
+    target = config.parent / directory / match.group(1)
+    return target in files[2:]
+
+
 def load_specifications(docs: Path) -> list[Scenario]:
     """Fail closed on missing/mismatched ACs, placeholders and missing tests."""
     files = _files(docs)
@@ -91,14 +132,29 @@ def load_specifications(docs: Path) -> list[Scenario]:
             if len(fields[k]) != 1:
                 raise SpecificationError(f"{ac_id}: expected exactly one {k} line")
         for command in fields["Spec"]:
-            if prefix not in command or command in commands_seen:
+            compose_target = _compose_spec_target(command, docs, files)
+            if (prefix not in command and not compose_target) or command in commands_seen:
                 raise SpecificationError(f"{ac_id}: Spec command must uniquely target {prefix}")
             if any(op in command for op in (";", "&&", "||", "|", "`", "$(")):
                 raise SpecificationError(f"{ac_id}: Spec command must be a single test-runner invocation")
             commands_seen.add(command)
+            if compose_target:
+                continue
+            if command.startswith("npm exec -- playwright test "):
+                if _npm_playwright_spec_target(command, docs, files):
+                    continue
+                raise SpecificationError(f"{ac_id}: invalid Playwright specification invocation")
+            if command.startswith("npx playwright test --config="):
+                if _playwright_spec_target(command, docs, files):
+                    continue
+                raise SpecificationError(f"{ac_id}: invalid Playwright specification invocation")
+            if command.startswith("bash scripts/asdlc-test-app.sh compose "):
+                raise SpecificationError(f"{ac_id}: invalid Compose specification invocation")
             # At least one source file must actually be named in the command.
-            if not any(str(p.as_posix()).endswith(command_fragment) for p in files[2:]
-                       for command_fragment in command.split() if command_fragment.startswith(prefix)):
+            targets = [fragment.split("::", 1)[0] for fragment in command.split()
+                       if fragment.startswith(prefix)]
+            if not targets or not all(any(p.as_posix().endswith(target) for p in files[2:])
+                                      for target in targets):
                 raise SpecificationError(f"{ac_id}: Spec command does not reference an existing spec file")
         result.append(Scenario(ac_id, fields["Given"][0], fields["When"][0],
                                fields["Then"][0], tuple(fields["Spec"])))

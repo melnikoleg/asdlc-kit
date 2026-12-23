@@ -13,6 +13,7 @@ agent writing its own file.
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,16 @@ from ..validation import all_passed, load_strategy, misconfigured, parse_fields,
 from ._common import Runner, base_update, planning_error
 
 ACCEPTANCE_FILE = "ACCEPTANCE.md"
+ACCEPTANCE_TAMPERED = "ACCEPTANCE_TAMPERED"
+
+
+def read_acceptance(docs):
+    path = docs / ACCEPTANCE_FILE
+    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+        raise ValueError("held-out acceptance artifact must not be a symlink")
+    content = path.read_bytes()
+    content.decode("utf-8")
+    return content, sha256(content).hexdigest()
 
 
 def _acceptance_commands(docs: Path) -> list[str]:
@@ -94,7 +105,18 @@ def make_acceptance_gate_node(config: Config):
                     }
                 }
                 return update
-        commands = _acceptance_commands(docs)
+        try:
+            content, digest = read_acceptance(docs)
+            if not state.get("acceptance_hash") or digest != state["acceptance_hash"]:
+                raise ValueError("held-out acceptance artifact changed since approval")
+        except (OSError, ValueError) as exc:
+            update = base_update(state, "review", config)
+            update["acceptance"] = {ACCEPTANCE_TAMPERED: {
+                "command": ACCEPTANCE_TAMPERED, "exit_code": -1,
+                "output": str(exc), "passed": False,
+            }}
+            return update
+        commands = parse_fields(content.decode("utf-8")).get("Acceptance", [])
         strategy = load_strategy(docs)
         # Held-out checks use the same test app as public validation.
         results = (

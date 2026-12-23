@@ -151,6 +151,41 @@ def test_load_strategy_preserves_older_issues(tmp_path):
     assert "Start" not in load_strategy(tmp_path)
 
 
+@pytest.mark.parametrize(("field", "seconds"), [("", 600), ("E2ETimeout: `900`", 900)])
+def test_run_with_app_uses_plan_e2e_timeout(tmp_path, monkeypatch, field, seconds):
+    from subprocess import TimeoutExpired
+    from unittest.mock import Mock
+
+    (tmp_path / "PLAN.md").write_text(f"E2E: first\nE2E: second\n{field}\n")
+    strategy = load_strategy(tmp_path)
+    run = Mock(side_effect=[
+        TimeoutExpired("first", seconds, output=b"partial"),
+        TimeoutExpired("second", seconds),
+    ])
+    monkeypatch.setattr("runtime.validation.subprocess.run", run)
+
+    results = run_with_app(strategy["E2E"], strategy, tmp_path)
+
+    assert [call.kwargs["timeout"] for call in run.call_args_list] == [seconds, seconds]
+    assert results["first"]["output"] == f"TIMEOUT after {seconds}s\npartial"
+    assert results["second"]["exit_code"] == -1
+
+
+@pytest.mark.parametrize("value", ["", "0", "-1", "1.5", "invalid"])
+def test_run_with_app_rejects_invalid_e2e_timeout(tmp_path, monkeypatch, value):
+    from unittest.mock import Mock
+
+    run = Mock()
+    monkeypatch.setattr("runtime.validation.running_app", run)
+    strategy = parse_fields(f"E2ETimeout: {value}\nE2E: true")
+
+    result = run_with_app(strategy["E2E"], strategy, tmp_path)[MISCONFIGURED]
+
+    assert not result["passed"]
+    assert "E2ETimeout must be a positive integer" in result["output"]
+    run.assert_not_called()
+
+
 def test_run_with_app_hits_running_server_then_stops_it(tmp_path):
     port = _free_port()
     strategy = _server_strategy(port)
@@ -252,3 +287,24 @@ def test_fix_prompt_preserves_early_failure_and_links_captured_output(tmp_path):
     assert "ValueError: first failure" in prompt
     assert "(exit 7)" in prompt and result["output_path"] in prompt
     assert len(prompt) < 1500
+
+
+def test_teardown_permission_error_preserves_command_results(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from runtime.validation import _kill_group
+
+    def deny_signal(*args):
+        raise PermissionError("restricted")
+
+    @contextmanager
+    def app(*args):
+        yield {}
+        _kill_group(SimpleNamespace(pid=123))
+
+    monkeypatch.setattr("runtime.validation.os.killpg", deny_signal)
+    monkeypatch.setattr("runtime.validation.running_app", app)
+    results = run_with_app(["true", "false"], {}, tmp_path)
+    assert results["true"]["passed"] and not results["false"]["passed"]
+    assert not results["app teardown"]["passed"]
+    assert "123" in results["app teardown"]["output"]

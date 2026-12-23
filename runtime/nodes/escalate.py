@@ -14,6 +14,7 @@ from ..state import PipelineState, now_iso
 from ..validation import MISCONFIGURED, all_passed
 from ._common import base_update
 from .validate import ENVIRONMENT_BLOCKED
+from .acceptance import ACCEPTANCE_TAMPERED
 
 
 def make_escalate_node(config: Config):
@@ -32,6 +33,10 @@ def make_escalate_node(config: Config):
         spec_validation = {**state.get("validation", {}), **acceptance}
         if state.get("planning_error"):
             reason = f"Planning failed: {state['planning_error']}"
+        elif state.get("approval_error"):
+            reason = state["approval_error"]
+        elif ACCEPTANCE_TAMPERED in acceptance:
+            reason = f"Held-out acceptance artifact failed integrity check: {acceptance[ACCEPTANCE_TAMPERED]['output']}"
         elif spec_error:
             reason = f"Specification preflight or approval failed: {spec_error}"
         elif SPEC_TAMPERED in spec_validation:
@@ -61,6 +66,8 @@ def make_escalate_node(config: Config):
             "",
             "## Last Verdicts",
             *[f"- {a}: {s}" for a, s in sorted(state.get("verdicts", {}).items())],
+            *(["", "## Specification Issues", *[f"- {issue}" for issue in state["spec_issues"]]]
+              if spec_error and state.get("spec_issues") else []),
             "",
             "Verdict: NEEDS_FIX",
             "",

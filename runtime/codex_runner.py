@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -88,6 +89,58 @@ def parse_codex_events(output: str, model: str | None = None) -> tuple[str, Usag
     return message, usage
 
 
+async def _communicate(process, prompt: bytes, progress: Path) -> tuple[bytes, bytes]:
+    async def read_stdout():
+        output = bytearray()
+        pending = b""
+        count = 0
+        while chunk := await process.stdout.read(65536):
+            output.extend(chunk)
+            lines = (pending + chunk).split(b"\n")
+            pending = lines.pop()
+            for line in lines:
+                try:
+                    event = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("type")
+                if not isinstance(kind, str) or kind not in {
+                    "thread.started", "turn.started", "turn.completed", "turn.failed",
+                    "item.started", "item.completed", "item.updated", "error",
+                }:
+                    continue
+                count += 1
+                item = event.get("item")
+                item_kind = item.get("type") if isinstance(item, dict) else None
+                if not isinstance(item_kind, str) or item_kind not in {
+                    "agent_message", "command_execution", "file_change", "mcp_tool_call",
+                    "reasoning", "web_search", "todo_list", "error",
+                }:
+                    item_kind = None
+                progress.write_text(json.dumps({
+                    "events": count, "type": kind, "item_type": item_kind,
+                    "updated_at": time.time(),
+                }))
+        return bytes(output)
+
+    async def send_prompt():
+        try:
+            process.stdin.write(prompt)
+            await process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            process.stdin.close()
+
+    stdout, stderr, _ = await asyncio.gather(
+        read_stdout(), process.stderr.read(), send_prompt()
+    )
+    await process.wait()
+    return stdout, stderr
+
+
 async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[str, Usage]:
     instructions = build_system_prompt(agent, config)
     full_prompt = (
@@ -111,7 +164,10 @@ async def _run_session(prompt: str, agent: AgentDef, config: Config) -> tuple[st
         raise RuntimeError("codex CLI not found on PATH - install/authenticate Codex") from None
 
     started = time.monotonic()
-    stdout, stderr = await process.communicate(full_prompt.encode("utf-8"))
+    with tempfile.TemporaryDirectory(prefix="asdlc-codex-", dir="/tmp") as directory:
+        progress = Path(directory) / "progress.json"
+        print(f"Codex progress ({agent.name}): {progress}", file=sys.stderr, flush=True)
+        stdout, stderr = await _communicate(process, full_prompt.encode("utf-8"), progress)
     if config.skill_cache_full and process.returncode == 0:
         from .skillcache_capture import record_raw
         record_raw("codex", stdout.decode("utf-8", "replace"))
