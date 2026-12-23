@@ -393,9 +393,15 @@ async def test_fix_prompt_includes_failed_command_output(temp_config):
 
 
 @pytest.mark.asyncio
-async def test_plan_without_checks_escalates_to_planner_not_developer(temp_config):
-    out = await drive(temp_config, plan_cmd=None)
-    final = out["final"]
+async def test_plan_losing_checks_after_approval_escalates_not_loops(temp_config):
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+    thread = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    async with open_checkpointer(temp_config) as cp:
+        graph = build_graph(temp_config, runner=mock_runner(), checkpointer=cp)
+        await graph.ainvoke(new_state(ISSUE, "build a thing"), thread)
+        (temp_config.docs_for(ISSUE) / "PLAN.md").write_text("no checks\n")
+        final = await graph.ainvoke(Command(resume="approve"), thread)
     assert final["phase"] == "escalated"
     assert final["iteration"] == 1  # no fix loop burned on something the developer can't fix
     assert final["failing_agents"] == ["planner"]
@@ -686,3 +692,37 @@ async def test_retry_reruns_only_from_failed_planning_agent(temp_config, failing
         assert final["phase"] == "done" and "qa" not in final["verdicts"]
         with pytest.raises(ValueError, match="nothing to retry"):
             await retry(graph, await graph.aget_state(thread), docs, 3)
+
+
+@pytest.mark.asyncio
+async def test_plan_without_validation_lines_stops_before_approval(temp_config):
+    from runtime.recovery import retry
+
+    docs = temp_config.docs_for(ISSUE)
+    docs.mkdir(parents=True, exist_ok=True)
+    plan = docs / "PLAN.md"
+    plan.write_text("### Validation\n```\npytest\n```\nValidation: ```bash\npytest\n```\n")
+    write_acceptance(temp_config, "true")
+    seen = []
+
+    async def runner(node, prompt, config):
+        seen.append(node)
+        return AgentResult(status="APPROVED")
+
+    thread = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    async with open_checkpointer(temp_config) as cp:
+        graph = build_graph(temp_config, runner=runner, checkpointer=cp)
+        stopped = await graph.ainvoke(new_state(ISSUE, "build"), thread)
+        assert stopped["phase"] == "escalated" and "Validation:" in stopped["planning_error"]
+        assert seen == ["product", "planner"]
+        plan.write_text("Validation: `true`\n")
+        paused = await retry(graph, await graph.aget_state(thread), docs, 3)
+        assert "__interrupt__" in paused and seen[2:] == ["planner", "acceptance"]
+
+
+def test_unquote_keeps_partial_code_spans():
+    from runtime.validation import unquote
+
+    assert unquote("`pytest -q`") == "pytest -q"
+    assert unquote("file is exactly `a`") == "file is exactly `a`"
+    assert unquote("echo `date`") == "echo `date`"

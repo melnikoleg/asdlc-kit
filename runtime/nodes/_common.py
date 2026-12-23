@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
 from ..claude_runner import AgentResult
@@ -64,14 +65,22 @@ def make_generative_node(
     build_prompt: Callable[[PipelineState, Config], str],
     config: Config,
     runner: Runner,
+    check: Callable[[Path], str | None] = lambda docs: None,
 ) -> Callable[[PipelineState], Awaitable[dict[str, Any]]]:
-    """Factory for an LLM-backed node that runs one agent and records its verdict."""
+    """Factory for an LLM-backed node that runs one agent and records its verdict.
+
+    ``check`` rejects an approved artifact that the runtime itself cannot use.
+    """
 
     async def _node(state: PipelineState) -> dict[str, Any]:
         prompt = build_prompt(state, config)
         result = await runner(node, prompt, config)
-        metric = build_metric(node, result.status, result.usage, state.get("iteration", 0))
         error = planning_error(node, result)
+        if not error:
+            error = check(config.docs_for(state["issue"]))
+            if error:
+                result.status = "NEEDS_FIX"
+        metric = build_metric(node, result.status, result.usage, state.get("iteration", 0))
         update = base_update({**state, "planning_error": error}, phase, config, metric=metric)
         update["planning_error"] = error
         update["verdicts"] = {node: result.status}

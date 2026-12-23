@@ -46,6 +46,15 @@ _FIELD_RE = re.compile(
 )
 
 
+def unquote(value: str) -> str:
+    """Drop the code span around a whole value; a bare fence opener is not a value."""
+    value = value.strip()
+    span = re.fullmatch(r"(`+)([^`]*)\1", value)
+    if span:
+        return span.group(2).strip()
+    return "" if value.startswith("```") else value
+
+
 def parse_fields(text: str) -> dict[str, list[str]]:
     """Extract ``Key: value`` lines (PLAN/ACCEPTANCE/TEST_STRATEGY) by key.
 
@@ -54,7 +63,7 @@ def parse_fields(text: str) -> dict[str, list[str]]:
     """
     fields: dict[str, list[str]] = {}
     for match in _FIELD_RE.finditer(text):
-        value = match.group(2).strip().strip("`").strip()
+        value = unquote(match.group(2))
         key = match.group(1)
         if (value or key == "E2ETimeout") and value not in fields.setdefault(key, []):
             fields[key].append(value)

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .validation import load_strategy, run_with_app
+from .validation import load_strategy, run_with_app, unquote
 
 _AC = re.compile(r"\bAC-\d+\b")
 _HEADING = re.compile(r"^##\s+(AC-\d+)\b", re.MULTILINE)
@@ -125,7 +125,7 @@ def load_specifications(docs: Path) -> list[Scenario]:
         section = spec_text[heading.end():end]
         fields: dict[str, list[str]] = {}
         for key, value in _FIELD.findall(section):
-            fields.setdefault(key, []).append(value.strip().strip('`').strip())
+            fields.setdefault(key, []).append(unquote(value))
         if any(not fields.get(k) or not all(fields[k]) for k in ("Given", "When", "Then", "Spec")):
             raise SpecificationError(f"{ac_id}: Given, When, Then and Spec are mandatory")
         for k in ("Given", "When", "Then"):

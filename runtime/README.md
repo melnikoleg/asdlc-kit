@@ -141,7 +141,7 @@ and providers. It never rewrites approved specifications.
 
 | What stopped the run | What `--retry` does |
 |---|---|
-| A planning agent did not approve, or `ACCEPTANCE.md` has no checks | Reruns that agent, then continues to approval |
+| A planning agent did not approve, or `PLAN.md` / `ACCEPTANCE.md` has no runnable checks | Reruns that agent, then continues to approval |
 | The specification agent did not approve | Reruns it, then preflight and held-out authoring |
 | Specification preflight failed, or you edited specs before approval | Rechecks the contract, reruns held-out authoring and pauses for a new approval |
 | A recognized environment failure during validation | Reruns validation and requires fresh reviews |

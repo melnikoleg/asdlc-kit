@@ -13,7 +13,7 @@ docs/{issue}/PRD.md. Follow its Codebase Context section if present (reuse exist
 ## Output: docs/{issue}/PLAN.md
 Each phase must include:
 - Named tasks referencing specific files
-- Validation: {exact shell command}
+- Validation: {exact shell command, on this one line; the runtime ignores headings and code blocks}
 - Maps to: AC-N
 - Complexity: XS/S/M/L/XL
 
