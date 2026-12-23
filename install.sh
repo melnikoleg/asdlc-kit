@@ -52,6 +52,9 @@ fi
 info "Copying skills, agents, commands, hooks, rules..."
 mkdir -p "$TARGET_DIR"
 
+# Older kit versions shipped these roles; product-agent and planner-agent cover them now.
+rm -f "$TARGET_DIR/agents/codebase-agent.md" "$TARGET_DIR/agents/architect-agent.md"
+
 for dir in agents commands hooks rules skills sdlc; do
   src="$SCRIPT_DIR/.claude/$dir"
   dst="$TARGET_DIR/$dir"
