@@ -16,14 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
-from ..specifications import SPEC_TAMPERED, SPEC_INVALID, run_specifications
+from ..specifications import SPEC_TAMPERED, run_specifications
 from ..state import PipelineState, now_iso, review_agents
 from ..validation import MISCONFIGURED, all_passed, load_strategy, run_validation, run_with_app
 from ._common import base_update
 
 
 ENVIRONMENT_BLOCKED = "ENVIRONMENT_BLOCKED"
-NON_RETRYABLE_CHECKS = {ENVIRONMENT_BLOCKED, MISCONFIGURED, SPEC_TAMPERED, SPEC_INVALID}
+NON_RETRYABLE_CHECKS = {ENVIRONMENT_BLOCKED, MISCONFIGURED, SPEC_TAMPERED}
 
 
 def uses_http(strategy: dict[str, list[str]]) -> bool:
@@ -117,7 +117,7 @@ def make_validate_node(config: Config):
         # Validation failure is the developer's to fix; consume one iteration.
         # A gate with no checks is the planner's fault and is routed to escalate.
         update["iteration"] = state.get("iteration", 0) + 1
-        update["failing_agents"] = ["specification" if SPEC_TAMPERED in results or SPEC_INVALID in results else
+        update["failing_agents"] = ["specification" if SPEC_TAMPERED in results else
                                     "planner" if MISCONFIGURED in results else "developer"]
         update["updated_at"] = now_iso()
         return update

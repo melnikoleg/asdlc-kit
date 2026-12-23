@@ -30,6 +30,7 @@ def make_approval_node(config: Config):
                 "verdicts": verdicts,
                 "specifications": bool(state.get("specs")),
                 "spec_hash": state.get("spec_hash") if state.get("specs") else None,
+                "spec_baseline": state.get("spec_baseline", {}),
             }
         )
         approved = str(decision).strip().lower() == "approve"

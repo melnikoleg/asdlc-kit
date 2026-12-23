@@ -57,6 +57,8 @@ START → codebase → product → planner → architect → specification → s
 validate = PLAN.md `Validation:` commands, approved executable `Spec:` checks
 (with --specs), then the plan's `E2E:` against the booted app.
 codebase is skipped (no LLM call) on a greenfield repo.
+A planning agent that is not APPROVED, or an ACCEPTANCE.md without checks,
+escalates before approval.
 aggregate ──all APPROVED──▶ acceptance_gate ──pass──▶ readiness → END
                                             └─fail─▶ escalate → END
           ──NEEDS_FIX & budget left──▶ developer (fix)
@@ -179,7 +181,7 @@ python -m pytest runtime/tests -o asyncio_mode=auto
 
 `test_graph_flow.py` runs the whole graph with a **mock runner** (no LLM calls)
 and asserts the determinism guarantees: the interrupt blocks before `developer`,
-the fix-loop is hard-capped, passing review agents aren't re-run, and terminal
+the fix-loop is hard-capped, the reviewer re-checks every fix, and terminal
 states (`done` / `escalated`) are reached deterministically.
 
 ## dev → prod checkpointer

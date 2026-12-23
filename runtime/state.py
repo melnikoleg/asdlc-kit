@@ -101,6 +101,9 @@ class PipelineState(TypedDict, total=False):
     agent_providers: dict[str, str]
     spec_hash: str | None
     spec_error: str | None
+    # Spec results before any code exists: a green one may assert nothing.
+    spec_baseline: dict[str, str]
+    planning_error: str | None
     environment_error: str | None
     # HEAD before the developer's first pass: the reviewer diffs against it.
     base_sha: str | None
@@ -184,6 +187,8 @@ _STATE_JSON_FIELDS = (
     "agent_providers",
     "spec_hash",
     "spec_error",
+    "spec_baseline",
+    "planning_error",
     "environment_error",
     "failing_agents",
     "artifacts",

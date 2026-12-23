@@ -5,7 +5,7 @@ from typing import Any
 
 from ..config import Config
 from ..metrics import build_metric
-from ..specifications import preflight
+from ..specifications import baseline, preflight
 from ..state import PipelineState
 from ._common import Runner, base_update
 
@@ -44,7 +44,9 @@ def make_spec_preflight_node(config: Config):
         error = state.get("spec_error") or error
         if error:
             digest = None
-        update = base_update(state, "spec_preflight", config)
+        results = {} if error else baseline(config.docs_for(state["issue"]), config.repo_root)
+        update = base_update({**state, "spec_baseline": results}, "spec_preflight", config)
+        update["spec_baseline"] = results
         update["spec_hash"] = digest
         update["spec_error"] = error
         return update

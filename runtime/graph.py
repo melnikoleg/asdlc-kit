@@ -8,6 +8,8 @@
               ──NEEDS_FIX & budget left──▶ developer (fix)
               ──budget exhausted──▶ escalate → END
 
+    Any planning node that is not APPROVED → escalate, before approval.
+
     ``acceptance`` authors a held-out suite the developer never reads;
     ``acceptance_gate`` grades it deterministically as an objective final check.
 
@@ -25,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 from .config import Config
 from .state import PipelineState
 from . import nodes as N
+from .nodes._common import route_planning
 
 
 def build_graph(config: Config, runner: Callable[..., Any] | None = None, checkpointer=None):
@@ -61,14 +64,15 @@ def build_graph(config: Config, runner: Callable[..., Any] | None = None, checkp
     # Linear planning chain. The held-out acceptance suite is authored before
     # the approval gate so a human can review the objective criteria too.
     g.add_edge(START, "codebase")
-    g.add_edge("codebase", "product")
-    g.add_edge("product", "planner")
-    g.add_edge("planner", "architect")
-    g.add_edge("architect", "specification")
+    # A planning agent that does not approve stops the run before the human gate.
+    for node, following in (("codebase", "product"), ("product", "planner"),
+                            ("planner", "architect"), ("architect", "specification"),
+                            ("acceptance", "approval")):
+        g.add_conditional_edges(node, route_planning(following),
+                                {following: following, "escalate": "escalate"})
     g.add_edge("specification", "spec_preflight")
     g.add_conditional_edges("spec_preflight", N.route_after_spec_preflight,
                             {"acceptance": "acceptance", "escalate": "escalate"})
-    g.add_edge("acceptance", "approval")
 
     # Approval gate → implement or cancel
     g.add_conditional_edges(

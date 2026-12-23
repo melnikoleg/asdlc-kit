@@ -1,12 +1,13 @@
 """End-to-end graph topology with a mock runner (no real LLM calls).
 
 Verifies the determinism guarantees the LangGraph layer exists to provide:
-the approval interrupt physically blocks, the fix-loop is hard-capped, passing
-review agents aren't re-run, and terminal states are reached deterministically.
+the approval interrupt physically blocks, the fix-loop is hard-capped, the
+reviewer re-checks every fix, and terminal states are reached deterministically.
 """
 
 from __future__ import annotations
 
+import sys
 import uuid
 
 import pytest
@@ -51,7 +52,6 @@ def write_strategy(config, fields: dict):
 
 def server_strategy(e2e):
     import socket
-    import sys
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -409,10 +409,102 @@ async def test_plan_without_checks_escalates_to_planner_not_developer(temp_confi
 
 @pytest.mark.asyncio
 async def test_missing_acceptance_suite_escalates(temp_config):
-    out = await drive(temp_config, acceptance_cmd=None)
-    final = out["final"]
+    write_plan(temp_config, "true")
+    final = await plan_only(temp_config, mock_runner())
     assert final["phase"] == "escalated"
-    assert "MISCONFIGURED" in final["acceptance"]
+    assert "ACCEPTANCE.md" in final["planning_error"]
+
+
+async def plan_only(config, runner, specs=False):
+    async with open_checkpointer(config) as cp:
+        graph = build_graph(config, runner=runner, checkpointer=cp)
+        return await graph.ainvoke(
+            new_state(ISSUE, "build a thing", specs=specs),
+            {"configurable": {"thread_id": str(uuid.uuid4())}},
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["codebase", "product", "planner", "architect", "acceptance"])
+async def test_failed_planning_agent_stops_before_approval(temp_config, failing):
+    (temp_config.repo_root / "app.py").touch()
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+    seen = []
+
+    async def runner(node, prompt, config):
+        seen.append(node)
+        return AgentResult(status="FAILED" if node == failing else "APPROVED", issues=["marker-why"])
+
+    final = await plan_only(temp_config, runner)
+    assert final["phase"] == "escalated" and "__interrupt__" not in final
+    assert seen[-1] == failing
+    escalation = (temp_config.docs_for(ISSUE) / "ESCALATION.md").read_text()
+    assert f"Planning failed: {failing}-agent returned FAILED: marker-why" in escalation
+
+
+@pytest.mark.asyncio
+async def test_reviewer_rechecks_code_changed_for_qa(temp_config):
+    runs = {"reviewer": 0, "qa": 0}
+
+    async def runner(node, prompt, config):
+        if node in runs:
+            runs[node] += 1
+        return AgentResult(status="NEEDS_FIX" if node == "qa" and runs["qa"] == 1 else "APPROVED")
+
+    out = await drive(temp_config, runner=runner)
+    assert out["final"]["phase"] == "done"
+    assert runs == {"reviewer": 2, "qa": 2}
+
+
+def write_specs(config, body):
+    docs = config.docs_for(ISSUE)
+    (docs / "specs").mkdir(parents=True, exist_ok=True)
+    (docs / "PRD.md").write_text("AC-1: behaves\n")
+    (docs / "specs" / "check.py").write_text(body)
+    (docs / "SPECIFICATIONS.md").write_text(
+        "## AC-1\nGiven: a\nWhen: b\nThen: c\n"
+        f"Spec: {sys.executable} docs/demo/specs/check.py\n"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body, expected", [("pass\n", "green"), ("assert False\n", "red (exit 1)")])
+async def test_approval_shows_spec_results_before_implementation(temp_config, body, expected):
+    write_specs(temp_config, body)
+    write_plan(temp_config, "true")
+    write_acceptance(temp_config, "true")
+    paused = await plan_only(temp_config, mock_runner(), specs=True)
+    payload = paused["__interrupt__"][0].value
+    assert list(payload["spec_baseline"].values()) == [expected]
+
+
+@pytest.mark.asyncio
+async def test_app_crash_before_specs_goes_to_developer(temp_config):
+    write_specs(temp_config, "pass\n")
+    write_plan(temp_config, "true")
+    strategy = server_strategy("true")
+    strategy["Start"] = f"test -f fixed && exec {strategy['Start']}"
+    write_strategy(temp_config, strategy)
+    write_acceptance(temp_config, "true")
+    prompts = []
+
+    async def runner(node, prompt, config):
+        if node == "developer":
+            prompts.append(prompt)
+            if len(prompts) == 2:
+                (config.repo_root / "fixed").touch()
+        return AgentResult(status="APPROVED")
+
+    thread = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    async with open_checkpointer(temp_config) as cp:
+        graph = build_graph(temp_config, runner=runner, checkpointer=cp)
+        paused = await graph.ainvoke(new_state(ISSUE, "build a thing", specs=True), thread)
+        baseline = paused["__interrupt__"][0].value["spec_baseline"]
+        assert list(baseline.values()) == ["green"]  # empty test, flagged even though the app cannot start
+        final = await graph.ainvoke(Command(resume="approve"), thread)
+    assert final["phase"] == "done" and final["iteration"] == 1
+    assert "app exited early" in prompts[1]
 
 
 @pytest.mark.asyncio

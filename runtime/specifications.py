@@ -156,3 +156,17 @@ def run_specifications(docs: Path, repo_root: Path, approved_sha: str | None) ->
         }
     return {f"Spec {spec.ac_id}: {cmd}": raw[cmd]
             for spec in scenarios for cmd in spec.commands}
+
+
+def baseline(docs: Path, repo_root: Path) -> dict[str, str]:
+    """Run the specs before any code exists; a green one may assert nothing."""
+    scenarios = load_specifications(docs)
+    commands = [cmd for spec in scenarios for cmd in spec.commands]
+    raw = run_with_app(commands, load_strategy(docs), repo_root, timeout=120)
+    if set(raw) != set(commands):
+        # A greenfield app cannot start yet; without it, only an empty test passes.
+        raw = run_with_app(commands, {}, repo_root, timeout=120)
+    return {
+        f"{spec.ac_id}: {cmd}": "green" if raw[cmd]["passed"] else f"red (exit {raw[cmd]['exit_code']})"
+        for spec in scenarios for cmd in spec.commands
+    }

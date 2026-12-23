@@ -13,6 +13,7 @@ agent writing its own file.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from ..config import Config
@@ -20,9 +21,14 @@ from ..specifications import SPEC_TAMPERED, preflight
 from ..metrics import build_metric
 from ..state import PipelineState
 from ..validation import all_passed, load_strategy, misconfigured, parse_fields, run_with_app
-from ._common import Runner, base_update
+from ._common import Runner, base_update, planning_error
 
 ACCEPTANCE_FILE = "ACCEPTANCE.md"
+
+
+def _acceptance_commands(docs: Path) -> list[str]:
+    path = docs / ACCEPTANCE_FILE
+    return parse_fields(path.read_text(encoding="utf-8")).get("Acceptance", []) if path.is_file() else []
 
 
 def _author_prompt(issue: str) -> str:
@@ -58,9 +64,13 @@ def make_acceptance_author_node(config: Config, runner: Runner):
         issue = state["issue"]
         result = await runner("acceptance", _author_prompt(issue), config)
         metric = build_metric("acceptance", result.status, result.usage, state.get("iteration", 0))
+        error = planning_error("acceptance", result)
+        if not error and not _acceptance_commands(config.docs_for(issue)):
+            error = f"no `Acceptance:` lines in {ACCEPTANCE_FILE}"
         # Still the planning phase; does NOT set a verdict (would pollute the
         # review fan-out routing for the qa/reviewer nodes).
-        update = base_update(state, "acceptance", config, metric=metric)
+        update = base_update({**state, "planning_error": error}, "acceptance", config, metric=metric)
+        update["planning_error"] = error
         update["artifacts"] = result.artifacts
         return update
 
@@ -84,12 +94,7 @@ def make_acceptance_gate_node(config: Config):
                     }
                 }
                 return update
-        acc_path = docs / ACCEPTANCE_FILE
-        commands = (
-            parse_fields(acc_path.read_text(encoding="utf-8")).get("Acceptance", [])
-            if acc_path.is_file()
-            else []
-        )
+        commands = _acceptance_commands(docs)
         strategy = load_strategy(docs)
         # Held-out checks use the same test app as public validation.
         results = (

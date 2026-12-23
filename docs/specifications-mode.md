@@ -11,7 +11,10 @@ for backwards compatibility. The server accepts `"specs": true` on `POST /pipeli
 -> held-out acceptance -> readiness`
 
 `specification` writes public, executable contract tests **before** implementation.
-`spec_preflight` rejects missing coverage or broken artifacts; human approval
+`spec_preflight` rejects missing coverage or broken artifacts, then runs the
+specs once before any code exists and shows the results at approval as
+`spec_baseline`. A `green` spec is flagged, not rejected: it is either a
+regression check or a test that asserts nothing. Human approval
 pins a SHA-256 over `PRD.md`, `SPECIFICATIONS.md` and every regular file in
 `docs/{issue}/specs/`. `validate` runs those pre-approved tests and loops on
 ordinary failures. Modifying the contract after approval fails closed and
@@ -37,6 +40,7 @@ through TEST_STRATEGY.md. Event Sourcing is optional.
 
 ## Trust boundaries
 
+- `spec_preflight` executes generated spec tests on the host before human approval.
 - Keep specifications readable to developer-agent: they define expected behavior.
 - Held-out `ACCEPTANCE.md` remains an independent final verification layer.
 - Existing held-out suite isolation is instruction-based, not a filesystem sandbox.
@@ -48,6 +52,7 @@ through TEST_STRATEGY.md. Event Sourcing is optional.
 ## Diagnostics
 
 - `SPEC_TAMPERED`: the approved contract was changed or invalidated.
-- `SPEC_INVALID`: tests could not be run (for example, app startup failed).
+- `SPEC_INVALID`: the app did not start, so specs could not run. Goes through
+  the normal fix-loop.
 - A regular failed `Spec AC-N: ...` check goes through the normal fix-loop.
 - A missing AC, missing test file or malformed spec escalates before approval.

@@ -30,12 +30,14 @@ def make_escalate_node(config: Config):
         )
         spec_error = state.get("spec_error")
         spec_validation = {**state.get("validation", {}), **acceptance}
-        if spec_error:
+        if state.get("planning_error"):
+            reason = f"Planning failed: {state['planning_error']}"
+        elif spec_error:
             reason = f"Specification preflight or approval failed: {spec_error}"
         elif SPEC_TAMPERED in spec_validation:
             reason = f"Approved specification contract changed: {spec_validation[SPEC_TAMPERED]['output']}"
         elif SPEC_INVALID in spec_validation:
-            reason = f"Specification runner misconfigured: {spec_validation[SPEC_INVALID]['output']}"
+            reason = f"App did not start for the specifications: {spec_validation[SPEC_INVALID]['output']}"
         elif cancelled:
             reason = "Human cancelled at the approval gate."
         elif ENVIRONMENT_BLOCKED in spec_validation:

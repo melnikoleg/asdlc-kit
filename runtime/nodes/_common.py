@@ -45,6 +45,19 @@ def base_update(
     return update
 
 
+def planning_error(node: str, result: AgentResult) -> str | None:
+    """Why a planning agent's verdict must stop the run before approval, if it does."""
+    if result.status == "APPROVED":
+        return None
+    issues = "; ".join(str(issue) for issue in result.issues)
+    return f"{node}-agent returned {result.status}" + (f": {issues}" if issues else "")
+
+
+def route_planning(next_node: str) -> Callable[[PipelineState], str]:
+    """Conditional edge: ``next_node``, or 'escalate' once planning has failed."""
+    return lambda state: "escalate" if state.get("planning_error") else next_node
+
+
 def make_generative_node(
     node: str,
     phase: Phase,
@@ -58,7 +71,9 @@ def make_generative_node(
         prompt = build_prompt(state, config)
         result = await runner(node, prompt, config)
         metric = build_metric(node, result.status, result.usage, state.get("iteration", 0))
-        update = base_update(state, phase, config, metric=metric)
+        error = planning_error(node, result)
+        update = base_update({**state, "planning_error": error}, phase, config, metric=metric)
+        update["planning_error"] = error
         update["verdicts"] = {node: result.status}
         update["artifacts"] = result.artifacts  # reducer union-appends
         return update
@@ -74,9 +89,9 @@ def make_review_node(
 ) -> Callable[[PipelineState], Awaitable[dict[str, Any]]]:
     """Factory for a parallel review node.
 
-    Runs only on the first review pass (no prior verdict for this node) or when
-    this node is explicitly in ``failing_agents`` (fix re-run). Otherwise it is
-    a no-op returning its previous verdict — so passing agents aren't re-run.
+    The reviewer runs on every pass: each one follows a developer change, so an
+    earlier approval covers a stale diff. Other nodes run on the first pass or
+    when listed in ``failing_agents``, and otherwise keep their verdict.
 
     Does not mutate ``phase`` or mirror STATE.json: those are owned by the
     downstream ``aggregate`` node to avoid concurrent-write races during fan-out.
@@ -85,7 +100,8 @@ def make_review_node(
     async def _node(state: PipelineState) -> dict[str, Any]:
         prior = state.get("verdicts", {}).get(node)
         failing = state.get("failing_agents", [])
-        should_run = prior is None or node in failing
+        # ponytail: qa/devops verdicts can be stale after a reviewer fix; re-run them too if that bites.
+        should_run = node == "reviewer" or prior is None or node in failing
         if not should_run:
             return {"verdicts": {node: prior}}
         result = await runner(node, build_prompt(state, config), config)
